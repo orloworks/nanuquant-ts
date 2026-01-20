@@ -1,0 +1,961 @@
+# NanuQuant API Reference
+
+Complete API reference for all exported functions, types, and classes.
+
+## Table of Contents
+
+- [Configuration](#configuration)
+- [Types](#types)
+- [Exceptions](#exceptions)
+- [Validation](#validation)
+- [Utilities](#utilities)
+- [Returns Metrics](#returns-metrics)
+- [Risk Metrics](#risk-metrics)
+- [Performance Metrics](#performance-metrics)
+- [Correlation Metrics](#correlation-metrics)
+- [Distribution Metrics](#distribution-metrics)
+- [Rolling Metrics](#rolling-metrics)
+- [Timeseries Functions](#timeseries-functions)
+- [Stats Functions](#stats-functions)
+
+---
+
+## Configuration
+
+### MetricsConfig
+
+```typescript
+class MetricsConfig {
+  readonly riskFreeRate: number;    // Default: 0.0
+  readonly periodsPerYear: number;  // Default: 252
+  readonly frequency: FrequencyType; // Default: 'D'
+  readonly varConfidence: number;   // Default: 0.95
+  readonly rollingWindow: number;   // Default: 252
+  readonly mar: number;             // Default: 0.0 (Minimum Acceptable Return)
+  readonly ddof: number;            // Default: 1 (degrees of freedom)
+
+  constructor(options?: MetricsConfigOptions)
+}
+```
+
+### getConfig
+
+```typescript
+function getConfig(): MetricsConfig
+```
+Returns the current global configuration.
+
+### setConfig
+
+```typescript
+function setConfig(config: MetricsConfig): void
+```
+Sets the global configuration.
+
+### resetConfig
+
+```typescript
+function resetConfig(): void
+```
+Resets configuration to defaults.
+
+---
+
+## Types
+
+### FrequencyType
+
+```typescript
+type FrequencyType = 'D' | 'W' | 'M' | 'H' | 'min' | 's'
+```
+- `D` - Daily (252 periods/year)
+- `W` - Weekly (52 periods/year)
+- `M` - Monthly (12 periods/year)
+- `H` - Hourly (1638 periods/year)
+- `min` - Minute (98280 periods/year)
+- `s` - Second (5,896,800 periods/year)
+
+### RollingWindowType
+
+```typescript
+type RollingWindowType = '1M' | '3M' | '6M' | '1Y' | '2Y' | '3Y' | '5Y'
+```
+
+### Greeks
+
+```typescript
+interface Greeks {
+  alpha: number;
+  beta: number;
+}
+```
+
+### RollingGreeks
+
+```typescript
+interface RollingGreeks {
+  alpha: number[];
+  beta: number[];
+}
+```
+
+### Constants
+
+```typescript
+const ANNUALIZATION_PERIODS: Record<FrequencyType, number>
+const VAR_SIGMA_MAP: Record<number, number>  // {0.9: 1.282, 0.95: 1.645, 0.99: 2.326}
+const ROLLING_WINDOW_DAYS: Record<RollingWindowType, number>
+```
+
+---
+
+## Exceptions
+
+### MetricsError
+
+Base exception class for all nanuquant errors.
+
+### EmptySeriesError
+
+```typescript
+class EmptySeriesError extends MetricsError
+```
+Raised when returns series is empty.
+
+### InsufficientDataError
+
+```typescript
+class InsufficientDataError extends MetricsError {
+  readonly required: number;
+  readonly actual: number;
+  readonly metric: string;
+}
+```
+Raised when not enough data for calculation.
+
+### BenchmarkMismatchError
+
+```typescript
+class BenchmarkMismatchError extends MetricsError {
+  readonly strategyLen: number;
+  readonly benchmarkLen: number;
+}
+```
+Raised when strategy and benchmark lengths differ.
+
+---
+
+## Validation
+
+### validateReturns
+
+```typescript
+function validateReturns(
+  data: number[],
+  options?: { allowEmpty?: boolean; dropNaN?: boolean }
+): number[]
+```
+Validates returns array. Drops NaN by default. Throws `EmptySeriesError` if empty and `allowEmpty` is false.
+
+### validateMinLength
+
+```typescript
+function validateMinLength(
+  data: number[],
+  minLength: number,
+  metric?: string
+): void
+```
+Throws `InsufficientDataError` if data length < minLength.
+
+### validateBenchmarkMatch
+
+```typescript
+function validateBenchmarkMatch(
+  strategy: number[],
+  benchmark: number[]
+): void
+```
+Throws `BenchmarkMismatchError` if lengths don't match.
+
+---
+
+## Utilities
+
+### mean
+
+```typescript
+function mean(arr: number[]): number
+```
+Arithmetic mean. Returns 0 for empty array.
+
+### std
+
+```typescript
+function std(arr: number[], ddof?: number): number
+```
+Standard deviation. Default ddof=1 (sample std).
+
+### sum
+
+```typescript
+function sum(arr: number[]): number
+```
+Sum of array elements.
+
+### cumProd
+
+```typescript
+function cumProd(arr: number[]): number[]
+```
+Cumulative product of (1 + returns).
+
+### cumMax
+
+```typescript
+function cumMax(arr: number[]): number[]
+```
+Running maximum.
+
+### quantile
+
+```typescript
+function quantile(arr: number[], q: number): number
+```
+Quantile using linear interpolation. q in [0, 1].
+
+### safeDivide
+
+```typescript
+function safeDivide(
+  numerator: number,
+  denominator: number,
+  defaultValue?: number
+): number
+```
+Safe division returning defaultValue (0) when denominator is zero.
+
+### getAnnualizationFactor
+
+```typescript
+function getAnnualizationFactor(
+  periodsPerYear?: number,
+  frequency?: FrequencyType
+): number
+```
+Returns annualization factor.
+
+### filter
+
+```typescript
+function filter(arr: number[], predicate: (x: number) => boolean): number[]
+```
+Filters array elements based on a predicate function.
+
+### count
+
+```typescript
+function count(arr: number[], predicate: (x: number) => boolean): number
+```
+Counts the number of elements in an array that satisfy a predicate.
+
+### min / max
+
+```typescript
+function min(arr: number[]): number
+function max(arr: number[]): number
+```
+Returns the minimum or maximum value in an array.
+
+---
+
+## Returns Metrics
+
+### comp
+
+```typescript
+function comp(returns: number[]): number
+```
+Total compounded return. `comp([0.10, 0.05, -0.02])` → 0.1319
+
+### cagr
+
+```typescript
+function cagr(
+  returns: number[],
+  options?: { periodsPerYear?: number }
+): number
+```
+Compound Annual Growth Rate.
+
+### avgReturn
+
+```typescript
+function avgReturn(returns: number[]): number
+```
+Arithmetic mean return.
+
+### avgWin
+
+```typescript
+function avgWin(returns: number[]): number
+```
+Average of positive returns.
+
+### avgLoss
+
+```typescript
+function avgLoss(returns: number[]): number
+```
+Average of negative returns (returns negative value).
+
+### best
+
+```typescript
+function best(returns: number[]): number
+```
+Maximum single-period return.
+
+### worst
+
+```typescript
+function worst(returns: number[]): number
+```
+Minimum single-period return.
+
+### winRate
+
+```typescript
+function winRate(returns: number[]): number
+```
+Fraction of positive returns (0 to 1).
+
+### payoffRatio
+
+```typescript
+function payoffRatio(returns: number[]): number
+```
+Average win / |average loss|.
+
+### profitFactor
+
+```typescript
+function profitFactor(returns: number[]): number
+```
+Sum of wins / |sum of losses|.
+
+### consecutiveWins
+
+```typescript
+function consecutiveWins(returns: number[]): number
+```
+Maximum consecutive positive periods.
+
+### consecutiveLosses
+
+```typescript
+function consecutiveLosses(returns: number[]): number
+```
+Maximum consecutive negative periods.
+
+---
+
+## Risk Metrics
+
+### volatility
+
+```typescript
+function volatility(
+  returns: number[],
+  options?: { periodsPerYear?: number; annualize?: boolean }
+): number
+```
+Annualized (default) or raw volatility.
+
+### varMetric
+
+```typescript
+function varMetric(
+  returns: number[],
+  options?: { sigma?: number; confidence?: number }
+): number
+```
+Parametric Value at Risk. Returns negative number.
+
+### cvar
+
+```typescript
+function cvar(
+  returns: number[],
+  options?: { sigma?: number; confidence?: number }
+): number
+```
+Conditional VaR (Expected Shortfall).
+
+### toDrawdownSeries
+
+```typescript
+function toDrawdownSeries(returns: number[]): number[]
+```
+Converts returns to drawdown series (all values <= 0).
+
+### maxDrawdown
+
+```typescript
+function maxDrawdown(returns: number[]): number
+```
+Maximum drawdown as negative number (e.g., -0.30 = 30% drawdown).
+
+### ulcerIndex
+
+```typescript
+function ulcerIndex(returns: number[]): number
+```
+Drawdown severity measure (always positive).
+
+### downsideDeviation
+
+```typescript
+function downsideDeviation(
+  returns: number[],
+  options?: { mar?: number; periodsPerYear?: number; annualize?: boolean }
+): number
+```
+Semi-deviation below MAR.
+
+---
+
+## Performance Metrics
+
+### sharpe
+
+```typescript
+function sharpe(
+  returns: number[],
+  options?: { riskFreeRate?: number; periodsPerYear?: number }
+): number
+```
+Sharpe ratio = (excess return) / volatility.
+
+### sortino
+
+```typescript
+function sortino(
+  returns: number[],
+  options?: { riskFreeRate?: number; periodsPerYear?: number }
+): number
+```
+Sortino ratio = mean excess return / downside deviation.
+
+### calmar
+
+```typescript
+function calmar(
+  returns: number[],
+  options?: { periodsPerYear?: number }
+): number
+```
+Calmar ratio = CAGR / |max drawdown|.
+
+### omega
+
+```typescript
+function omega(
+  returns: number[],
+  options?: { threshold?: number; riskFreeRate?: number; periodsPerYear?: number }
+): number
+```
+Omega ratio = probability-weighted gains / losses.
+
+### gainToPainRatio
+
+```typescript
+function gainToPainRatio(returns: number[]): number
+```
+Sum of all returns / |sum of losses|.
+
+### ulcerPerformanceIndex
+
+```typescript
+function ulcerPerformanceIndex(
+  returns: number[],
+  options?: { riskFreeRate?: number }
+): number
+```
+UPI = (total return - rf) / Ulcer Index.
+
+### kellyCriterion
+
+```typescript
+function kellyCriterion(returns: number[]): number
+```
+Optimal bet sizing fraction.
+
+### tailRatio
+
+```typescript
+function tailRatio(returns: number[]): number
+```
+`abs(95th percentile)` / `abs(5th percentile)`.
+
+### commonSenseRatio
+
+```typescript
+function commonSenseRatio(returns: number[]): number
+```
+Profit factor × tail ratio.
+
+### riskReturnRatio
+
+```typescript
+function riskReturnRatio(returns: number[]): number
+```
+Mean return / std (not annualized).
+
+### recoveryFactor
+
+```typescript
+function recoveryFactor(returns: number[]): number
+```
+`abs(Sum of returns)` / `abs(max drawdown)`.
+
+### greeks
+
+```typescript
+function greeks(
+  returns: number[],
+  benchmark: number[],
+  options?: { periodsPerYear?: number }
+): Greeks
+```
+Returns { alpha, beta } relative to benchmark.
+
+### informationRatio
+
+```typescript
+function informationRatio(
+  returns: number[],
+  benchmark: number[]
+): number
+```
+Active return / tracking error.
+
+### rSquared
+
+```typescript
+function rSquared(
+  returns: number[],
+  benchmark: number[]
+): number
+```
+Coefficient of determination (0 to 1).
+
+### treynorRatio
+
+```typescript
+function treynorRatio(
+  returns: number[],
+  benchmark: number[],
+  options?: { riskFreeRate?: number; periodsPerYear?: number }
+): number
+```
+Excess return / beta.
+
+### benchmarkCorrelation
+
+```typescript
+function benchmarkCorrelation(
+  returns: number[],
+  benchmark: number[]
+): number
+```
+Pearson correlation with benchmark (-1 to 1).
+
+---
+
+## Correlation Metrics
+
+### correlation
+
+```typescript
+function correlation(x: number[], y: number[]): number
+```
+Pearson correlation coefficient (-1 to 1).
+
+### covariance
+
+```typescript
+function covariance(x: number[], y: number[], ddof?: number): number
+```
+Sample covariance. Default ddof=1.
+
+### downsideCorrelation
+
+```typescript
+function downsideCorrelation(
+  returns1: number[],
+  returns2: number[],
+  options?: { threshold?: number }
+): number
+```
+Correlation during periods when returns1 < threshold.
+
+### upsideCorrelation
+
+```typescript
+function upsideCorrelation(
+  returns1: number[],
+  returns2: number[],
+  options?: { threshold?: number }
+): number
+```
+Correlation during periods when returns1 > threshold.
+
+### rollingCorrelation
+
+```typescript
+function rollingCorrelation(
+  x: number[],
+  y: number[],
+  windowSize: number
+): number[]
+```
+Rolling correlation. First windowSize-1 values are NaN.
+
+---
+
+## Distribution Metrics
+
+### skewness
+
+```typescript
+function skewness(returns: number[]): number
+```
+Fisher-Pearson skewness with bias correction. Negative = left tail.
+
+### kurtosis
+
+```typescript
+function kurtosis(returns: number[]): number
+```
+Excess kurtosis with Fisher bias correction. >0 = fat tails.
+
+### expectedReturn
+
+```typescript
+function expectedReturn(returns: number[]): number
+```
+Mean return (alias for mean).
+
+### geometricMean
+
+```typescript
+function geometricMean(returns: number[]): number
+```
+Geometric mean return per period.
+
+### outlierWinRatio
+
+```typescript
+function outlierWinRatio(
+  returns: number[],
+  options?: { q?: number }
+): number
+```
+Mean outlier win / mean win. Default q=0.99.
+
+### outlierLossRatio
+
+```typescript
+function outlierLossRatio(
+  returns: number[],
+  options?: { q?: number }
+): number
+```
+Mean outlier loss / mean loss. Default q=0.99.
+
+### outliers
+
+```typescript
+function outliers(
+  returns: number[],
+  options?: { q?: number }
+): number[]
+```
+Returns above quantile threshold. Default q=0.95.
+
+### removeOutliers
+
+```typescript
+function removeOutliers(
+  returns: number[],
+  options?: { q?: number }
+): number[]
+```
+Returns with outliers removed. Default q=0.95.
+
+---
+
+## Rolling Metrics
+
+**Note:** Rolling metrics default to `periodsPerYear=365` to match QuantStats.
+
+### rollingVolatility
+
+```typescript
+function rollingVolatility(
+  returns: number[],
+  options?: {
+    rollingPeriod?: number;    // Default: 126
+    periodsPerYear?: number;   // Default: 365
+    annualize?: boolean;       // Default: true
+  }
+): number[]
+```
+
+### rollingSharpe
+
+```typescript
+function rollingSharpe(
+  returns: number[],
+  options?: {
+    riskFreeRate?: number;     // Default: 0
+    rollingPeriod?: number;    // Default: 126
+    periodsPerYear?: number;   // Default: 365
+    annualize?: boolean;       // Default: true
+  }
+): number[]
+```
+
+### rollingSortino
+
+```typescript
+function rollingSortino(
+  returns: number[],
+  options?: {
+    riskFreeRate?: number;     // Default: 0
+    rollingPeriod?: number;    // Default: 126
+    periodsPerYear?: number;   // Default: 365
+    annualize?: boolean;       // Default: true
+  }
+): number[]
+```
+
+### rollingBeta
+
+```typescript
+function rollingBeta(
+  returns: number[],
+  benchmark: number[],
+  options?: { rollingPeriod?: number }  // Default: 126
+): number[]
+```
+
+### rollingGreeks
+
+```typescript
+function rollingGreeks(
+  returns: number[],
+  benchmark: number[],
+  options?: {
+    rollingPeriod?: number;    // Default: 126
+    periodsPerYear?: number;   // Default: 365
+  }
+): RollingGreeks
+```
+Returns { alpha: number[], beta: number[] }.
+
+---
+
+## Timeseries Functions
+
+### Types
+
+```typescript
+interface HistogramBin {
+  binStart: number;
+  binEnd: number;
+  binCenter: number;
+  count: number;
+  frequency: number;
+  density?: number;
+}
+
+interface PeriodStats {
+  values: number[];
+  outliers: number[];
+  mean: number;
+  std: number;
+  min: number;
+  max: number;
+  count: number;
+}
+
+interface DistributionResult {
+  Daily?: PeriodStats;
+  Weekly?: PeriodStats;
+  Monthly?: PeriodStats;
+  Quarterly?: PeriodStats;
+  Yearly?: PeriodStats;
+}
+
+interface MonthlyReturnsMatrix {
+  months: number[];
+  years: number[];
+  data: Map<string, number>;  // "year-month" → return
+}
+
+interface PeriodReturn {
+  period: string;
+  return: number;
+  startDate?: Date;
+  endDate?: Date;
+}
+```
+
+### cumulativeReturns
+
+```typescript
+function cumulativeReturns(returns: number[]): number[]
+```
+Cumulative compounded returns.
+
+### equityCurve
+
+```typescript
+function equityCurve(returns: number[]): number[]
+```
+Alias for cumulativeReturns.
+
+### logReturns
+
+```typescript
+function logReturns(returns: number[]): number[]
+```
+Convert simple returns to log returns: ln(1 + r).
+
+### simpleReturns
+
+```typescript
+function simpleReturns(logRets: number[]): number[]
+```
+Convert log returns to simple returns: exp(r) - 1.
+
+### histogram
+
+```typescript
+function histogram(
+  returns: number[],
+  options?: { bins?: number; density?: boolean }
+): HistogramBin[]
+```
+Generates a histogram for the distribution of returns. Default bins=50.
+
+### yearlyReturns
+
+```typescript
+function yearlyReturns(
+  returns: number[],
+  dates: Date[],
+  options?: { compounded?: boolean }
+): Map<string, number>
+```
+Map of year → yearly return. Default compounded=true.
+
+### monthlyReturns
+
+```typescript
+function monthlyReturns(
+  returns: number[],
+  dates: Date[],
+  options?: { compounded?: boolean }
+): Map<string, number>
+```
+Map of "year-month" → monthly return.
+
+### weeklyReturns
+
+```typescript
+function weeklyReturns(
+  returns: number[],
+  dates: Date[],
+  options?: { compounded?: boolean }
+): Map<string, number>
+```
+Map of "year-week" → weekly return.
+
+### quarterlyReturns
+
+```typescript
+function quarterlyReturns(
+  returns: number[],
+  dates: Date[],
+  options?: { compounded?: boolean }
+): Map<string, number>
+```
+Map of "year-Q#" → quarterly return.
+
+### distribution
+
+```typescript
+function distribution(
+  returns: number[],
+  dates: Date[],
+  options?: { compounded?: boolean }
+): DistributionResult
+```
+Statistics for Daily, Weekly, Monthly, Quarterly, Yearly.
+
+### periodReturns
+
+```typescript
+function periodReturns(
+  returns: number[],
+  dates: Date[],
+  options?: { referenceDate?: Date; compounded?: boolean }
+): { YTD: number; MTD: number; WTD: number; QTD: number }
+```
+Period-to-date returns.
+
+### monthlyReturnsMatrix
+
+```typescript
+function monthlyReturnsMatrix(
+  returns: number[],
+  dates: Date[],
+  options?: { compounded?: boolean }
+): MonthlyReturnsMatrix
+```
+Matrix with months as rows, years as columns.
+
+---
+
+## Stats Functions
+
+### normPdf
+
+```typescript
+function normPdf(x: number): number
+```
+Standard normal PDF.
+
+### normCdf
+
+```typescript
+function normCdf(x: number): number
+```
+Standard normal CDF. Uses Abramowitz & Stegun approximation (error < 1.5×10^-7).
+
+### normPpf
+
+```typescript
+function normPpf(p: number, mean?: number, std?: number): number
+```
+Normal quantile function (inverse CDF). Accuracy ~4.5×10^-4.
+
+### normPpfAccurate
+
+```typescript
+function normPpfAccurate(p: number, mean?: number, std?: number): number
+```
+High-accuracy normal quantile using Acklam's algorithm. Relative error ~1.15×10^-9.
