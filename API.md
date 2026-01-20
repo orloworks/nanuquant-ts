@@ -73,7 +73,7 @@ type FrequencyType = 'D' | 'W' | 'M' | 'H' | 'min' | 's'
 - `M` - Monthly (12 periods/year)
 - `H` - Hourly (1638 periods/year)
 - `min` - Minute (98280 periods/year)
-- `s` - Second
+- `s` - Second (5,896,800 periods/year)
 
 ### RollingWindowType
 
@@ -250,12 +250,14 @@ Returns annualization factor.
 ```typescript
 function filter(arr: number[], predicate: (x: number) => boolean): number[]
 ```
+Filters array elements based on a predicate function.
 
 ### count
 
 ```typescript
 function count(arr: number[], predicate: (x: number) => boolean): number
 ```
+Counts the number of elements in an array that satisfy a predicate.
 
 ### min / max
 
@@ -263,6 +265,7 @@ function count(arr: number[], predicate: (x: number) => boolean): number
 function min(arr: number[]): number
 function max(arr: number[]): number
 ```
+Returns the minimum or maximum value in an array.
 
 ---
 
@@ -442,7 +445,7 @@ function sortino(
   options?: { riskFreeRate?: number; periodsPerYear?: number }
 ): number
 ```
-Sortino ratio = mean return / downside deviation.
+Sortino ratio = mean excess return / downside deviation.
 
 ### calmar
 
@@ -493,7 +496,7 @@ Optimal bet sizing fraction.
 ```typescript
 function tailRatio(returns: number[]): number
 ```
-|95th percentile| / |5th percentile|.
+`abs(95th percentile)` / `abs(5th percentile)`.
 
 ### commonSenseRatio
 
@@ -514,7 +517,7 @@ Mean return / std (not annualized).
 ```typescript
 function recoveryFactor(returns: number[]): number
 ```
-|Sum of returns| / |max drawdown|.
+`abs(Sum of returns)` / `abs(max drawdown)`.
 
 ### greeks
 
@@ -846,7 +849,7 @@ function histogram(
   options?: { bins?: number; density?: boolean }
 ): HistogramBin[]
 ```
-Return distribution histogram. Default bins=50.
+Generates a histogram for the distribution of returns. Default bins=50.
 
 ### yearlyReturns
 

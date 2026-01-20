@@ -61,7 +61,7 @@ VALIDATE_PYTHON=true npm test
 | `risk.ts` | Risk metrics | `volatility`, `varMetric`, `cvar`, `maxDrawdown`, `toDrawdownSeries`, `ulcerIndex`, `downsideDeviation` |
 | `performance.ts` | Risk-adjusted ratios | `sharpe`, `sortino`, `calmar`, `omega`, `greeks`, `informationRatio`, `treynorRatio`, `kellyCriterion` |
 | `correlation.ts` | Correlation functions | `correlation`, `covariance`, `downsideCorrelation`, `upsideCorrelation`, `rollingCorrelation` |
-| `distribution.ts` | Distribution metrics | `skewness`, `kurtosis`, `geometricMean`, `outliers`, `removeOutliers`, `outliersIqr` |
+| `distribution.ts` | Distribution metrics | `skewness`, `kurtosis`, `geometricMean`, `outliers`, `removeOutliers` |
 | `rolling.ts` | Rolling window calculations | `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks` |
 | `timeseries.ts` | Time series transformations | `cumulativeReturns`, `histogram`, `yearlyReturns`, `monthlyReturns`, `periodReturns`, `distribution` |
 | `validation.ts` | Input validation | `validateReturns`, `validateMinLength`, `validateBenchmarkMatch` |
