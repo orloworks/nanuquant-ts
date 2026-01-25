@@ -165,3 +165,9 @@ export {
 
 // Stats
 export { normPdf, normCdf, normPpf, normPpfAccurate } from './stats/normal';
+
+// Transfer-adjusted returns (TWR/MWR)
+export type { TwrEntry } from './returns/twr';
+export type { MwrCashFlow, MwrOptions } from './returns/mwr';
+export { twr } from './returns/twr';
+export { mwr } from './returns/mwr';
