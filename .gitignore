@@ -1,0 +1,15 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Lock files (optional - remove if you want to track)
+bun.lock
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
