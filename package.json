@@ -47,13 +47,13 @@
   ],
   "author": "LaunchStack <engineering@launchstack.dev>",
   "license": "MIT",
-  "homepage": "https://github.com/launchstack-dev/nanuquant-ts#readme",
+  "homepage": "https://github.com/orloworks/nanuquant-ts#readme",
   "bugs": {
-    "url": "https://github.com/launchstack-dev/nanuquant-ts/issues"
+    "url": "https://github.com/orloworks/nanuquant-ts/issues"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/launchstack-dev/nanuquant-ts.git"
+    "url": "https://github.com/orloworks/nanuquant-ts.git"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
