@@ -20,16 +20,16 @@ export type {
   RollingWindowType,
   Greeks,
   RollingGreeks,
-} from './types';
+} from "./types";
 
 export {
   ANNUALIZATION_PERIODS,
   VAR_SIGMA_MAP,
   ROLLING_WINDOW_DAYS,
-} from './types';
+} from "./types";
 
 // Config
-export { MetricsConfig, getConfig, setConfig, resetConfig } from './config';
+export { MetricsConfig, getConfig, setConfig, resetConfig } from "./config";
 
 // Exceptions
 export {
@@ -37,14 +37,14 @@ export {
   EmptySeriesError,
   InsufficientDataError,
   BenchmarkMismatchError,
-} from './exceptions';
+} from "./exceptions";
 
 // Validation
 export {
   validateReturns,
   validateMinLength,
   validateBenchmarkMatch,
-} from './core/validation';
+} from "./core/validation";
 
 // Utilities
 export {
@@ -60,7 +60,7 @@ export {
   count,
   max,
   min,
-} from './core/utils';
+} from "./core/utils";
 
 // Returns metrics
 export {
@@ -76,18 +76,26 @@ export {
   profitFactor,
   consecutiveWins,
   consecutiveLosses,
-} from './core/returns';
+} from "./core/returns";
 
 // Risk metrics
+export type { DrawdownEpisode } from "./core/risk";
+
 export {
   volatility,
   varMetric,
   cvar,
+  historicalVar,
+  historicalCvar,
+  cornishFisherVar,
   toDrawdownSeries,
   maxDrawdown,
   ulcerIndex,
   downsideDeviation,
-} from './core/risk';
+  drawdownDetails,
+  maxDrawdownDuration,
+  averageRecoveryTime,
+} from "./core/risk";
 
 // Performance metrics
 export {
@@ -107,7 +115,7 @@ export {
   rSquared,
   treynorRatio,
   benchmarkCorrelation,
-} from './core/performance';
+} from "./core/performance";
 
 // Correlation metrics
 export {
@@ -116,7 +124,7 @@ export {
   downsideCorrelation,
   upsideCorrelation,
   rollingCorrelation,
-} from './core/correlation';
+} from "./core/correlation";
 
 // Distribution metrics
 export {
@@ -128,7 +136,7 @@ export {
   outlierLossRatio,
   outliers,
   removeOutliers,
-} from './core/distribution';
+} from "./core/distribution";
 
 // Rolling metrics
 export {
@@ -137,7 +145,7 @@ export {
   rollingSortino,
   rollingBeta,
   rollingGreeks,
-} from './core/rolling';
+} from "./core/rolling";
 
 // Timeseries functions
 export type {
@@ -146,7 +154,7 @@ export type {
   DistributionResult,
   MonthlyReturnsMatrix,
   PeriodReturn,
-} from './core/timeseries';
+} from "./core/timeseries";
 
 export {
   cumulativeReturns,
@@ -161,13 +169,81 @@ export {
   distribution,
   periodReturns,
   monthlyReturnsMatrix,
-} from './core/timeseries';
+} from "./core/timeseries";
 
 // Stats
-export { normPdf, normCdf, normPpf, normPpfAccurate } from './stats/normal';
+export { normPdf, normCdf, normPpf, normPpfAccurate } from "./stats/normal";
+
+// Portfolio optimization
+export {
+  // Matrix
+  matCreate,
+  matIdentity,
+  matDiag,
+  matGetDiag,
+  matTrace,
+  matTranspose,
+  matScale,
+  matAdd,
+  matMultiply,
+  cholesky,
+  choleskySolve,
+  matInverse,
+  // Covariance
+  sampleCovMatrix,
+  shrinkCovMatrix,
+  ewmaCovMatrix,
+  // Allocation
+  equalWeight,
+  inverseVolatility,
+  riskParity,
+  hrp,
+  // Trust haircut (standalone analysis)
+  TRUST_BAND_PRESETS,
+  interpolateBands,
+  computeTrustMultiplier,
+  // Correlation reducer (standalone analysis)
+  computeCorrelationMultipliers,
+  // Pipeline
+  renormalize,
+  computeRebalanceWeights,
+  DEFAULT_PIPELINE_CONFIG,
+  // Backtest
+  runRebalanceBacktest,
+  // Plateau
+  generateGrid,
+  runPlateauSweep,
+  // Optimizer
+  OBJECTIVE_LABELS,
+  optimizeWeights,
+} from "./portfolio";
+
+export type {
+  CovarianceResult,
+  TrustBand,
+  TrustHaircutResult,
+  TrustBandPreset,
+  PairCorrelationResult,
+  CorrelationReducerResult,
+  CorrelationTierSet,
+  PipelineConfig,
+  PipelineResult,
+  PipelineData,
+  RebalanceBacktestConfig,
+  RebalanceBacktestResult,
+  CurveMetrics,
+  PipelineDetail,
+  PipelineStepSnapshot,
+  PlateauSweepConfig,
+  GridPoint,
+  PlateauAnalysis,
+  OptimizationObjective,
+  OptimizerConfig,
+  OptimizeWeightsResult,
+} from "./portfolio";
 
 // Transfer-adjusted returns (TWR/MWR)
-export type { TwrEntry } from './returns/twr';
-export type { MwrCashFlow, MwrOptions } from './returns/mwr';
-export { twr } from './returns/twr';
-export { mwr } from './returns/mwr';
+export type { TwrEntry } from "./returns/twr";
+export type { MwrCashFlow, MwrOptions } from "./returns/mwr";
+export { twr } from "./returns/twr";
+export { mwr } from "./returns/mwr";

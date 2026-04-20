@@ -28,7 +28,7 @@ export function validateReturns(
   const { allowEmpty = false, dropNaN = true } = options;
 
   // Drop NaN values if requested (default behavior)
-  let result = dropNaN ? data.filter((x) => !Number.isNaN(x)) : data;
+  const result = dropNaN ? data.filter((x) => !Number.isNaN(x)) : data;
 
   if (result.length === 0 && !allowEmpty) {
     throw new EmptySeriesError('Returns series is empty');

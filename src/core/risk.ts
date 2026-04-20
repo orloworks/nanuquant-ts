@@ -14,9 +14,11 @@ import {
   cumProd,
   cumMax,
   min as arrayMin,
+  quantile,
   filter,
 } from './utils';
 import { validateReturns } from './validation';
+import { skewness, kurtosis } from './distribution';
 
 /**
  * Calculate return volatility (standard deviation).
@@ -129,12 +131,14 @@ export function cvar(
   // Get the VaR threshold using parametric method
   const varThreshold = varMetric(validated, { sigma, confidence });
 
-  // Calculate expected loss in the tail (values < VaR)
-  const tailLosses = filter(validated, (r) => r < varThreshold);
+  // Filter observations at or below VaR to compute expected shortfall
+  const tailLosses = filter(validated, (r) => r <= varThreshold);
 
   if (tailLosses.length === 0) {
-    // If no values in tail, return VaR
-    return varThreshold;
+    // With small samples, the parametric VaR can be more extreme than any
+    // observed return. Return the worst observed return as the best
+    // empirical tail estimate rather than the parametric extrapolation.
+    return arrayMin(validated);
   }
 
   return mean(tailLosses);
@@ -282,4 +286,295 @@ export function downsideDeviation(
   }
 
   return dd;
+}
+
+/**
+ * Calculate Value at Risk using the historical (empirical quantile) method.
+ *
+ * Unlike parametric VaR which assumes normality, historical VaR uses the
+ * actual return distribution, capturing fat tails and skewness.
+ *
+ * @param returns - Period returns.
+ * @param options - Optional parameters.
+ * @param options.confidence - Confidence level (e.g., 0.95). Default: 0.95.
+ * @returns VaR as a negative number at the given confidence level.
+ *
+ * @example
+ * ```ts
+ * const returns = [-0.05, -0.02, 0.01, 0.03, -0.01];
+ * historicalVar(returns, { confidence: 0.95 });
+ * ```
+ */
+export function historicalVar(
+  returns: number[],
+  options: { confidence?: number } = {}
+): number {
+  const validated = validateReturns(returns, { allowEmpty: true });
+  if (validated.length === 0) {
+    return 0.0;
+  }
+
+  const { confidence = 0.95 } = options;
+  return quantile(validated, 1 - confidence);
+}
+
+/**
+ * Calculate Conditional VaR (Expected Shortfall) using the historical method.
+ *
+ * Returns the average of all returns below the historical VaR threshold.
+ *
+ * @param returns - Period returns.
+ * @param options - Optional parameters.
+ * @param options.confidence - Confidence level. Default: 0.95.
+ * @returns CVaR as a negative number (expected loss in the tail).
+ *
+ * @example
+ * ```ts
+ * const returns = [-0.10, -0.05, -0.02, 0.01, 0.03];
+ * historicalCvar(returns, { confidence: 0.95 });
+ * ```
+ */
+export function historicalCvar(
+  returns: number[],
+  options: { confidence?: number } = {}
+): number {
+  const validated = validateReturns(returns, { allowEmpty: true });
+  if (validated.length === 0) {
+    return 0.0;
+  }
+
+  const { confidence = 0.95 } = options;
+  const varThreshold = historicalVar(validated, { confidence });
+  const tailLosses = filter(validated, (r) => r <= varThreshold);
+
+  if (tailLosses.length === 0) {
+    // With very few observations, no returns may fall at or below the
+    // quantile-based threshold. Return the worst observed return.
+    return arrayMin(validated);
+  }
+
+  return mean(tailLosses);
+}
+
+/**
+ * Calculate Value at Risk using the Cornish-Fisher expansion.
+ *
+ * Adjusts the normal quantile using skewness and excess kurtosis to better
+ * approximate the true quantile for non-normal distributions. More accurate
+ * than parametric VaR for strategies with fat tails or negative skew.
+ *
+ * The Cornish-Fisher expansion adjusts the standard normal quantile z as:
+ *   z_cf = z + (z²-1)/6 · S + (z³-3z)/24 · K - (2z³-5z)/36 · S²
+ * where S = skewness, K = excess kurtosis.
+ *
+ * @param returns - Period returns.
+ * @param options - Optional parameters.
+ * @param options.confidence - Confidence level. Default: 0.95.
+ * @returns VaR as a negative number at the given confidence level.
+ *
+ * @example
+ * ```ts
+ * const returns = [-0.10, -0.05, -0.02, 0.01, 0.03, -0.08];
+ * cornishFisherVar(returns, { confidence: 0.99 });
+ * ```
+ */
+export function cornishFisherVar(
+  returns: number[],
+  options: { confidence?: number } = {}
+): number {
+  const validated = validateReturns(returns, { allowEmpty: true });
+  if (validated.length === 0) {
+    return 0.0;
+  }
+
+  // Need at least 4 data points for kurtosis
+  if (validated.length < 4) {
+    return varMetric(validated, options);
+  }
+
+  const { confidence = 0.95 } = options;
+
+  const mu = mean(validated);
+  const sigma = std(validated, 1);
+
+  if (sigma === 0) {
+    return mu;
+  }
+
+  const s = skewness(validated);
+  const k = kurtosis(validated);
+
+  // Standard normal quantile for left tail
+  const z = normPpfAccurate(1 - confidence);
+
+  // Cornish-Fisher expansion
+  const zCf =
+    z +
+    ((z * z - 1) / 6) * s +
+    ((z * z * z - 3 * z) / 24) * k -
+    ((2 * z * z * z - 5 * z) / 36) * s * s;
+
+  return mu + zCf * sigma;
+}
+
+// ============================================
+// Drawdown Episode Analysis
+// ============================================
+
+/**
+ * A single drawdown episode from peak to recovery.
+ */
+export interface DrawdownEpisode {
+  /** Index where the drawdown began (the peak). */
+  peakIndex: number;
+  /** Index of the maximum drawdown depth within this episode. */
+  troughIndex: number;
+  /** Index where the portfolio recovered to the prior peak, or -1 if unrecovered. */
+  recoveryIndex: number;
+  /** Maximum drawdown depth (negative number, e.g. -0.20 = 20% drawdown). */
+  depth: number;
+  /** Duration from peak to trough in periods. */
+  drawdownDuration: number;
+  /** Duration from trough to recovery in periods, or -1 if unrecovered. */
+  recoveryDuration: number;
+  /** Total duration from peak to recovery in periods, or -1 if unrecovered. */
+  totalDuration: number;
+}
+
+/**
+ * Decompose the return series into individual drawdown episodes.
+ *
+ * Each episode tracks peak, trough, recovery, depth, and durations.
+ * An unrecovered drawdown (still in drawdown at end of series) has
+ * recoveryIndex=-1, recoveryDuration=-1, totalDuration=-1.
+ *
+ * @param returns - Period returns.
+ * @returns Array of drawdown episodes, ordered chronologically.
+ *
+ * @example
+ * ```ts
+ * const returns = [0.10, -0.05, -0.03, 0.04, 0.06, -0.02, 0.03];
+ * const episodes = drawdownDetails(returns);
+ * // episodes[0].depth ~ -0.078, episodes[0].drawdownDuration = 2
+ * ```
+ */
+export function drawdownDetails(returns: number[]): DrawdownEpisode[] {
+  const validated = validateReturns(returns, { allowEmpty: true });
+  if (validated.length === 0) {
+    return [];
+  }
+
+  const cumulative = cumProd(validated);
+  const episodes: DrawdownEpisode[] = [];
+
+  let peakIdx = 0;
+  let peakValue = cumulative[0];
+  let inDrawdown = false;
+  let currentTroughIdx = 0;
+  let currentTroughValue = Infinity;
+  let currentPeakIdx = 0;
+
+  for (let i = 0; i < cumulative.length; i++) {
+    const value = cumulative[i];
+
+    if (value >= peakValue) {
+      // New peak or recovery
+      if (inDrawdown) {
+        // Close the current episode — recovered
+        episodes.push({
+          peakIndex: currentPeakIdx,
+          troughIndex: currentTroughIdx,
+          recoveryIndex: i,
+          depth: (currentTroughValue - cumulative[currentPeakIdx]) / cumulative[currentPeakIdx],
+          drawdownDuration: currentTroughIdx - currentPeakIdx,
+          recoveryDuration: i - currentTroughIdx,
+          totalDuration: i - currentPeakIdx,
+        });
+        inDrawdown = false;
+      }
+      peakIdx = i;
+      peakValue = value;
+    } else {
+      // In drawdown
+      if (!inDrawdown) {
+        // Start a new episode
+        inDrawdown = true;
+        currentPeakIdx = peakIdx;
+        currentTroughIdx = i;
+        currentTroughValue = value;
+      }
+      if (value < currentTroughValue) {
+        currentTroughIdx = i;
+        currentTroughValue = value;
+      }
+    }
+  }
+
+  // Handle unrecovered drawdown at end of series
+  if (inDrawdown) {
+    episodes.push({
+      peakIndex: currentPeakIdx,
+      troughIndex: currentTroughIdx,
+      recoveryIndex: -1,
+      depth: (currentTroughValue - cumulative[currentPeakIdx]) / cumulative[currentPeakIdx],
+      drawdownDuration: currentTroughIdx - currentPeakIdx,
+      recoveryDuration: -1,
+      totalDuration: -1,
+    });
+  }
+
+  return episodes;
+}
+
+/**
+ * Calculate the duration of the longest drawdown episode (peak to recovery).
+ *
+ * @param returns - Period returns.
+ * @returns Duration in periods of the longest drawdown, or 0 if no drawdowns.
+ *   Returns -1 if the longest drawdown is unrecovered.
+ *
+ * @example
+ * ```ts
+ * const returns = [0.10, -0.05, -0.03, 0.04, 0.06];
+ * maxDrawdownDuration(returns); // 4 (peak at 0, recovered at 4)
+ * ```
+ */
+export function maxDrawdownDuration(returns: number[]): number {
+  const episodes = drawdownDetails(returns);
+  if (episodes.length === 0) {
+    return 0;
+  }
+
+  // Find deepest drawdown
+  let deepestIdx = 0;
+  let deepestDepth = 0;
+  for (let i = 0; i < episodes.length; i++) {
+    if (episodes[i].depth < deepestDepth) {
+      deepestDepth = episodes[i].depth;
+      deepestIdx = i;
+    }
+  }
+
+  return episodes[deepestIdx].totalDuration;
+}
+
+/**
+ * Calculate the average recovery time across all recovered drawdown episodes.
+ *
+ * @param returns - Period returns.
+ * @returns Average recovery duration in periods, or 0 if no recovered drawdowns.
+ *
+ * @example
+ * ```ts
+ * const returns = [0.10, -0.05, 0.06, -0.03, 0.04];
+ * averageRecoveryTime(returns); // average of recovery durations
+ * ```
+ */
+export function averageRecoveryTime(returns: number[]): number {
+  const episodes = drawdownDetails(returns);
+  const recovered = episodes.filter((e) => e.recoveryIndex !== -1);
+  if (recovered.length === 0) {
+    return 0;
+  }
+  return mean(recovered.map((e) => e.recoveryDuration));
 }

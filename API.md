@@ -17,6 +17,8 @@ Complete API reference for all exported functions, types, and classes.
 - [Rolling Metrics](#rolling-metrics)
 - [Timeseries Functions](#timeseries-functions)
 - [Stats Functions](#stats-functions)
+- [Transfer-Adjusted Returns](#transfer-adjusted-returns)
+- [Portfolio Optimization](#portfolio-optimization)
 
 ---
 
@@ -422,6 +424,72 @@ function downsideDeviation(
 ): number
 ```
 Semi-deviation below MAR.
+
+### historicalVar
+
+```typescript
+function historicalVar(
+  returns: number[],
+  options?: { confidence?: number }
+): number
+```
+Value at Risk using empirical quantile method. Returns negative number.
+
+### historicalCvar
+
+```typescript
+function historicalCvar(
+  returns: number[],
+  options?: { confidence?: number }
+): number
+```
+Conditional VaR using historical tail average. Returns negative number.
+
+### cornishFisherVar
+
+```typescript
+function cornishFisherVar(
+  returns: number[],
+  options?: { confidence?: number }
+): number
+```
+VaR adjusted for skewness and excess kurtosis via Cornish-Fisher expansion.
+
+### DrawdownEpisode
+
+```typescript
+interface DrawdownEpisode {
+  peakIndex: number;
+  troughIndex: number;
+  recoveryIndex: number | null;  // null if unrecovered
+  depth: number;                  // negative
+  peakValue: number;
+  troughValue: number;
+  duration: number;               // peak to recovery (or end)
+  recovered: boolean;
+}
+```
+
+### drawdownDetails
+
+```typescript
+function drawdownDetails(returns: number[]): DrawdownEpisode[]
+```
+Decomposes returns into individual drawdown episodes with peak/trough/recovery tracking.
+
+### maxDrawdownDuration
+
+```typescript
+function maxDrawdownDuration(returns: number[]): number
+```
+Duration (in periods) of the deepest drawdown episode.
+
+### averageRecoveryTime
+
+```typescript
+function averageRecoveryTime(returns: number[]): number
+```
+Average recovery duration across recovered episodes.
 
 ---
 
@@ -959,3 +1027,229 @@ Normal quantile function (inverse CDF). Accuracy ~4.5×10^-4.
 function normPpfAccurate(p: number, mean?: number, std?: number): number
 ```
 High-accuracy normal quantile using Acklam's algorithm. Relative error ~1.15×10^-9.
+
+---
+
+## Transfer-Adjusted Returns
+
+### twr
+
+```typescript
+interface TwrEntry {
+  date: Date;
+  portfolioValue: number;
+  transfer?: number;
+}
+
+function twr(entries: TwrEntry[]): number
+```
+Time-Weighted Return using geometric linking across sub-periods. Removes the impact of external cash flows.
+
+### mwr
+
+```typescript
+interface MwrCashFlow {
+  date: Date;
+  amount: number;  // negative = investment, positive = withdrawal
+}
+
+interface MwrOptions {
+  guess?: number;
+  maxIterations?: number;
+  tolerance?: number;
+}
+
+function mwr(cashFlows: MwrCashFlow[], options?: MwrOptions): number
+```
+Money-Weighted Return (IRR) via Newton-Raphson. Reflects the impact of cash flow timing. Rate clamped to [-0.99, 10].
+
+---
+
+## Portfolio Optimization
+
+### Matrix Operations
+
+```typescript
+function matCreate(rows: number, cols: number, fill?: number): number[][]
+function matIdentity(n: number): number[][]
+function matDiag(values: number[]): number[][]
+function matGetDiag(m: number[][]): number[]
+function matTrace(m: number[][]): number
+function matTranspose(m: number[][]): number[][]
+function matScale(m: number[][], scalar: number): number[][]
+function matAdd(a: number[][], b: number[][]): number[][]
+function matMultiply(a: number[][], b: number[][]): number[][]
+function cholesky(m: number[][]): number[][]
+function choleskySolve(L: number[][], b: number[]): number[]
+function matInverse(m: number[][]): number[][]
+```
+Lightweight matrix utilities. Cholesky includes auto-ridge for numerical stability. Designed for n <= 20.
+
+### Covariance Estimation
+
+```typescript
+interface CovarianceResult {
+  matrix: number[][];
+  vols: number[];         // annualized (x sqrt(252))
+  shrinkageIntensity?: number;
+}
+
+function sampleCovMatrix(returnMatrix: number[][]): CovarianceResult
+function shrinkCovMatrix(returnMatrix: number[][]): CovarianceResult
+function ewmaCovMatrix(returnMatrix: number[][], halfLife?: number): CovarianceResult
+```
+- `sampleCovMatrix` - Standard sample covariance
+- `shrinkCovMatrix` - Ledoit-Wolf optimal shrinkage toward constant correlation
+- `ewmaCovMatrix` - Exponentially weighted with RiskMetrics convention
+
+### Allocation Methods
+
+```typescript
+function equalWeight(n: number): number[]
+function inverseVolatility(returnMatrix: number[][]): number[]
+function riskParity(returnMatrix: number[][]): number[]
+function hrp(returnMatrix: number[][]): number[]
+```
+- `equalWeight` - 1/N allocation
+- `inverseVolatility` - Weight inversely proportional to volatility
+- `riskParity` - Iterative fixed-point solve for equal risk contribution
+- `hrp` - Hierarchical Risk Parity using Ward linkage clustering
+
+### Rebalance Pipeline
+
+```typescript
+interface PipelineConfig {
+  method: 'equal_weight' | 'inverse_volatility' | 'risk_parity' | 'hrp' | 'custom';
+  minWeight?: number;
+  maxWeight?: number;
+  driftThreshold?: number;
+  currentWeights?: number[];
+  customWeights?: number[];
+  covMethod?: 'sample' | 'shrink' | 'ewma';
+  ewmaHalfLife?: number;
+  lookbackDays?: number;
+}
+
+interface PipelineResult {
+  weights: number[];
+  rebalance: boolean;
+  method: string;
+  steps: PipelineStepSnapshot[];
+}
+
+function computeRebalanceWeights(config: PipelineConfig & { returnMatrix: number[][] }): PipelineResult
+function renormalize(weights: number[]): number[]
+```
+3-step pipeline: (1) Allocate base weights, (2) Constrain to min/max bounds, (3) Gate rebalance by drift threshold.
+
+### Backtest
+
+```typescript
+interface RebalanceBacktestConfig {
+  returnMatrix: number[][];
+  method: string;
+  rebalanceFrequency: 'daily' | 'weekly' | 'monthly';
+  transactionCostBps?: number;
+  warmUpDays?: number;
+  minWeight?: number;
+  maxWeight?: number;
+}
+
+interface RebalanceBacktestResult {
+  portfolioCurve: number[];
+  buyAndHoldCurve: number[];
+  metrics: CurveMetrics;
+  buyAndHoldMetrics: CurveMetrics;
+  rebalanceEvents: RebalanceEvent[];
+  weightHistory: number[][];
+}
+
+function runRebalanceBacktest(config: RebalanceBacktestConfig): RebalanceBacktestResult
+```
+Walk-forward rebalance backtester. No look-ahead bias. Tracks transaction costs, rebalance events, and provides buy-and-hold baseline.
+
+### Optimizer
+
+```typescript
+type OptimizationObjective = 'max_sharpe' | 'min_variance' | 'max_return' | 'min_cvar';
+
+interface OptimizerConfig {
+  returnMatrix: number[][];
+  objective?: OptimizationObjective;
+  minWeight?: number;
+  maxWeight?: number;
+  restarts?: number;
+  maxIterations?: number;
+  seed?: number;
+}
+
+interface OptimizeWeightsResult {
+  weights: number[];
+  objectiveValue: number;
+  converged: boolean;
+}
+
+function optimizeWeights(config: OptimizerConfig): OptimizeWeightsResult
+```
+Nelder-Mead simplex optimizer with softmax weight transform. Zero external dependencies, deterministic PRNG seeding.
+
+### Plateau Sweep
+
+```typescript
+interface PlateauSweepConfig {
+  returnMatrix: number[][];
+  methods?: string[];
+  maxDrawdownLimit?: number;
+  maxGridPoints?: number;
+}
+
+interface PlateauAnalysis {
+  bestPoint: GridPoint;
+  plateauWidth: number;
+  smoothness: number;
+  robustnessScore: number;
+  grid: GridPoint[];
+}
+
+function generateGrid(config: PlateauSweepConfig): GridPoint[]
+function runPlateauSweep(config: PlateauSweepConfig): PlateauAnalysis
+```
+Parameter grid search across allocation methods. Filters by max drawdown, computes robustness metrics (plateau width, smoothness, worst-case ratio).
+
+### Trust Haircut
+
+```typescript
+type TrustBandPreset = 'lenient' | 'default' | 'strict';
+
+interface TrustHaircutResult {
+  multiplier: number;     // 0 to 1
+  deviation: number;
+  activeDays: number;
+}
+
+function computeTrustMultiplier(
+  liveReturns: number[],
+  backtestReturns: number[],
+  options?: { preset?: TrustBandPreset; minDays?: number }
+): TrustHaircutResult
+
+function interpolateBands(deviation: number, bands: TrustBand[]): number
+```
+Computes trust multiplier from live vs backtest return deviation. Uses absolute deviation (both over/underperformance reduce trust). 30-day minimum for activation.
+
+### Correlation Reducer
+
+```typescript
+type CorrelationTierSet = 'lenient' | 'default' | 'strict';
+
+interface CorrelationReducerResult {
+  multipliers: number[];           // per-strategy, floor 0.10
+  pairs: PairCorrelationResult[];
+}
+
+function computeCorrelationMultipliers(
+  returnMatrix: number[][],
+  options?: { tierSet?: CorrelationTierSet }
+): CorrelationReducerResult
+```
+Pairwise correlation analysis with penalty tiers. Computes static/downside correlation, rolling trends, and produces per-strategy multipliers with 0.10 floor.

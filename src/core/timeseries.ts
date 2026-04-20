@@ -5,7 +5,7 @@
  * designed for visualization and multi-period analysis.
  */
 
-import { compoundReturns as utilCompoundReturns, sum, mean, std, quantile } from './utils';
+import { compoundReturns as utilCompoundReturns, sum, mean, std, quantile, min as iterMin, max as iterMax } from './utils';
 import { validateReturns } from './validation';
 
 /**
@@ -166,8 +166,8 @@ export function histogram(
     return [];
   }
 
-  const minVal = Math.min(...validated);
-  const maxVal = Math.max(...validated);
+  const minVal = iterMin(validated);
+  const maxVal = iterMax(validated);
 
   // Handle edge case where all values are the same
   if (minVal === maxVal) {
@@ -268,8 +268,8 @@ function computeStats(values: number[]): PeriodStats {
     outliers,
     mean: mean(values),
     std: values.length > 1 ? std(values, 1) : 0,
-    min: Math.min(...values),
-    max: Math.max(...values),
+    min: iterMin(values),
+    max: iterMax(values),
     count: values.length,
   };
 }

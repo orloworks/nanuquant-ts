@@ -58,7 +58,7 @@ VALIDATE_PYTHON=true npm test
 | Module | Purpose | Key Functions |
 |--------|---------|---------------|
 | `returns.ts` | Basic return metrics | `comp`, `cagr`, `avgReturn`, `winRate`, `payoffRatio`, `profitFactor`, `consecutiveWins/Losses` |
-| `risk.ts` | Risk metrics | `volatility`, `varMetric`, `cvar`, `maxDrawdown`, `toDrawdownSeries`, `ulcerIndex`, `downsideDeviation` |
+| `risk.ts` | Risk metrics | `volatility`, `varMetric`, `cvar`, `historicalVar`, `historicalCvar`, `cornishFisherVar`, `maxDrawdown`, `toDrawdownSeries`, `drawdownDetails`, `maxDrawdownDuration`, `averageRecoveryTime`, `ulcerIndex`, `downsideDeviation` |
 | `performance.ts` | Risk-adjusted ratios | `sharpe`, `sortino`, `calmar`, `omega`, `greeks`, `informationRatio`, `treynorRatio`, `kellyCriterion` |
 | `correlation.ts` | Correlation functions | `correlation`, `covariance`, `downsideCorrelation`, `upsideCorrelation`, `rollingCorrelation` |
 | `distribution.ts` | Distribution metrics | `skewness`, `kurtosis`, `geometricMean`, `outliers`, `removeOutliers` |
@@ -66,6 +66,27 @@ VALIDATE_PYTHON=true npm test
 | `timeseries.ts` | Time series transformations | `cumulativeReturns`, `histogram`, `yearlyReturns`, `monthlyReturns`, `periodReturns`, `distribution` |
 | `validation.ts` | Input validation | `validateReturns`, `validateMinLength`, `validateBenchmarkMatch` |
 | `utils.ts` | Statistical utilities | `mean`, `std`, `sum`, `cumProd`, `cumMax`, `quantile`, `safeDivide`, `getAnnualizationFactor` |
+
+### Portfolio Optimization (`src/portfolio/`)
+
+| Module | Purpose | Key Functions |
+|--------|---------|---------------|
+| `matrix.ts` | Linear algebra | `matCreate`, `matMultiply`, `cholesky`, `choleskySolve`, `matInverse` |
+| `covariance.ts` | Covariance estimation | `sampleCovMatrix`, `shrinkCovMatrix`, `ewmaCovMatrix` |
+| `allocation.ts` | Weight allocation | `equalWeight`, `inverseVolatility`, `riskParity`, `hrp` |
+| `optimizer.ts` | Nelder-Mead optimizer | `optimizeWeights` |
+| `rebalancePipeline.ts` | 3-step rebalance | `computeRebalanceWeights`, `renormalize` |
+| `backtest.ts` | Walk-forward backtest | `runRebalanceBacktest` |
+| `plateau.ts` | Robustness sweep | `generateGrid`, `runPlateauSweep` |
+| `trustHaircut.ts` | Live vs backtest scoring | `computeTrustMultiplier` |
+| `correlationReducer.ts` | Correlation penalties | `computeCorrelationMultipliers` |
+
+### Transfer-Adjusted Returns (`src/returns/`)
+
+| Module | Purpose | Key Functions |
+|--------|---------|---------------|
+| `twr.ts` | Time-Weighted Return | `twr` (geometric linking across sub-periods) |
+| `mwr.ts` | Money-Weighted Return | `mwr` (IRR via Newton-Raphson) |
 
 ### Stats (`src/stats/`)
 
@@ -111,3 +132,6 @@ Tolerance levels in `tests/helpers.ts`:
 - Drawdown series values are always <= 0 (negative or zero)
 - Rolling metrics return NaN for first `windowSize-1` values
 - Skewness/kurtosis use Fisher bias correction formulas
+- min/max use iterative loops (not Math.min/max spread) to avoid V8 stack overflow on large arrays
+- Portfolio module matrices are number[][] (designed for n <= 20 strategies)
+- Cholesky decomposition includes auto-ridge for numerical stability

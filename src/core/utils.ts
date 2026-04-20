@@ -118,23 +118,41 @@ export function quantile(arr: number[], q: number): number {
 /**
  * Get minimum value of array.
  *
+ * Uses an iterative loop instead of Math.min(...arr) to avoid
+ * stack overflow on large arrays (V8 call stack limit ~65K args).
+ *
  * @param arr - Input array.
  * @returns Minimum value, or NaN if empty.
  */
 export function min(arr: number[]): number {
   if (arr.length === 0) return NaN;
-  return Math.min(...arr);
+  let result = arr[0];
+  if (Number.isNaN(result)) return NaN;
+  for (let i = 1; i < arr.length; i++) {
+    if (Number.isNaN(arr[i])) return NaN;
+    if (arr[i] < result) result = arr[i];
+  }
+  return result;
 }
 
 /**
  * Get maximum value of array.
+ *
+ * Uses an iterative loop instead of Math.max(...arr) to avoid
+ * stack overflow on large arrays (V8 call stack limit ~65K args).
  *
  * @param arr - Input array.
  * @returns Maximum value, or NaN if empty.
  */
 export function max(arr: number[]): number {
   if (arr.length === 0) return NaN;
-  return Math.max(...arr);
+  let result = arr[0];
+  if (Number.isNaN(result)) return NaN;
+  for (let i = 1; i < arr.length; i++) {
+    if (Number.isNaN(arr[i])) return NaN;
+    if (arr[i] > result) result = arr[i];
+  }
+  return result;
 }
 
 /**
