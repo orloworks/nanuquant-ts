@@ -8,7 +8,6 @@
 
 import { describe, it, expect } from 'vitest';
 import { twr } from '../src/returns/twr';
-import type { TwrEntry } from '../src/returns/twr';
 
 describe('TWR', () => {
   // =========================================================================

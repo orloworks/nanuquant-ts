@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { sampleCovMatrix, shrinkCovMatrix, ewmaCovMatrix } from '../../src/portfolio/covariance';
-import { matGetDiag } from '../../src/portfolio/matrix';
 
 describe('covariance estimation', () => {
   // Two uncorrelated series
@@ -21,7 +20,6 @@ describe('covariance estimation', () => {
 
     it('matches manual variance for 1 asset', () => {
       const data = [0.01, -0.01, 0.02];
-      const mean = 0.01 / 3 * 2; // (0.01 + -0.01 + 0.02) / 3 = 0.02/3
       const cov = sampleCovMatrix([data]);
       // Sample variance with ddof=1
       const m = data.reduce((a, b) => a + b, 0) / data.length;

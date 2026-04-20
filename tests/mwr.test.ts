@@ -7,7 +7,6 @@
 
 import { describe, it, expect } from 'vitest';
 import { mwr } from '../src/returns/mwr';
-import type { MwrCashFlow } from '../src/returns/mwr';
 
 describe('MWR', () => {
   // =========================================================================

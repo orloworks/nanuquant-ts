@@ -156,8 +156,6 @@ function computeMetrics(returns: number[]) {
 
 // ── Tests ──
 
-const skipMsg = 'Set COMPOSER_KEY_ID and COMPOSER_SECRET to run validation tests';
-
 describe.skipIf(!hasCreds())('Rebalance Engine Validation', () => {
   const creds = {
     keyId: process.env.COMPOSER_KEY_ID!,

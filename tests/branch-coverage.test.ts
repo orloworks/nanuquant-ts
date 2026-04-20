@@ -441,7 +441,6 @@ describe("rolling branch coverage", () => {
     const bench = new Array(n).fill(0.01); // constant
     const result = rollingGreeks(returns, bench, { rollingPeriod: 10 });
     // After warmup period, should have NaN for constant benchmark
-    const validAlphas = result.alpha.filter((v) => !Number.isNaN(v));
     // Some or all should be NaN since benchmark has zero variance
     expect(result.alpha.length).toBe(n);
   });
