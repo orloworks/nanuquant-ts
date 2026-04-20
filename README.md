@@ -1,17 +1,23 @@
-# NanuQuant
+# nanuquant-ts
+
+[![npm version](https://img.shields.io/npm/v/nanuquant-ts.svg)](https://www.npmjs.com/package/nanuquant-ts)
+[![license](https://img.shields.io/npm/l/nanuquant-ts.svg)](./LICENSE)
+[![CI](https://github.com/orloworks/nanuquant-ts/actions/workflows/ci.yml/badge.svg)](https://github.com/orloworks/nanuquant-ts/actions/workflows/ci.yml)
 
 Zero-dependency TypeScript library for quantitative finance. Covers return metrics, risk analysis, portfolio optimization, and backtesting.
+
+TypeScript port of [**nanuquant**](https://github.com/orloworks/nanuquant) (Python). Both libraries produce identical numerical output within tight tolerance.
 
 ## Install
 
 ```bash
-npm install nanuquant
+npm install nanuquant-ts
 ```
 
 ## Quick Start
 
 ```ts
-import { sharpe, maxDrawdown, cagr, volatility } from 'nanuquant';
+import { sharpe, maxDrawdown, cagr, volatility } from 'nanuquant-ts';
 
 const returns = [0.01, -0.02, 0.015, -0.01, 0.02];
 
@@ -20,6 +26,8 @@ maxDrawdown(returns);  // Max drawdown (negative)
 cagr(returns);         // Compound annual growth rate
 volatility(returns);   // Annualized volatility
 ```
+
+All returns are decimal fractions: `0.01` = 1%.
 
 ## Features
 
@@ -55,7 +63,7 @@ import {
   volatility, varMetric, cvar,
   historicalVar, cornishFisherVar,
   drawdownDetails, maxDrawdownDuration
-} from 'nanuquant';
+} from 'nanuquant-ts';
 
 const returns = [0.01, -0.03, 0.02, -0.05, 0.015, 0.008, -0.01];
 
@@ -77,7 +85,7 @@ import {
   sampleCovMatrix, shrinkCovMatrix,
   computeRebalanceWeights,
   runRebalanceBacktest
-} from 'nanuquant';
+} from 'nanuquant-ts';
 
 // Strategy return series (each inner array = one strategy's returns)
 const strategies = [
@@ -117,7 +125,7 @@ const backtest = runRebalanceBacktest({
 ### Transfer-Adjusted Returns
 
 ```ts
-import { twr, mwr } from 'nanuquant';
+import { twr, mwr } from 'nanuquant-ts';
 
 // Time-Weighted Return
 const entries = [
@@ -139,7 +147,7 @@ mwr(cashFlows); // IRR reflecting timing of flows
 ## Configuration
 
 ```ts
-import { MetricsConfig, setConfig, resetConfig } from 'nanuquant';
+import { MetricsConfig, setConfig, resetConfig } from 'nanuquant-ts';
 
 setConfig(new MetricsConfig({
   riskFreeRate: 0.04,    // 4% risk-free rate
@@ -156,16 +164,28 @@ resetConfig(); // Back to defaults
 
 ## Design Principles
 
-- **Zero dependencies** - Pure TypeScript, no external packages
-- **Decimal fractions** - All returns as decimals (0.01 = 1%), never percentages
-- **Validation first** - All functions validate inputs, drop NaN by default
-- **Config-driven** - Global defaults with per-call overrides
-- **Python parity** - Matches NanuQuant Python library output within tight tolerance
-- **Stack-safe** - Iterative algorithms avoid V8 call stack limits on large arrays
+- **Zero dependencies** -- Pure TypeScript, no external packages
+- **Decimal fractions** -- All returns as decimals (0.01 = 1%), never percentages
+- **Validation first** -- All functions validate inputs, drop NaN by default
+- **Config-driven** -- Global defaults with per-call overrides
+- **Python parity** -- Matches [nanuquant](https://github.com/orloworks/nanuquant) Python output within tight tolerance
+- **Stack-safe** -- Iterative algorithms avoid V8 call stack limits on large arrays
 
 ## API Reference
 
 See [API.md](./API.md) for the complete API reference.
+
+## Contributing
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup and guidelines.
+
+## Acknowledgments
+
+The core metrics in this library draw heavily from the conventions and formulas established by [**QuantStats**](https://github.com/ranaroussi/quantstats) by Ran Aroussi. QuantStats set the standard for how portfolio analytics should work in Python, and nanuquant follows its lead on metric definitions, annualization conventions, and rolling window defaults. If you're working in Python and need portfolio tearsheets and visualization, QuantStats is the tool to reach for.
+
+## Related Projects
+
+- [**nanuquant**](https://github.com/orloworks/nanuquant) -- The original Python library (Polars-based)
 
 ## License
 

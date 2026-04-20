@@ -5,7 +5,7 @@
  *
  * @example
  * ```ts
- * import { sharpe, maxDrawdown, cagr } from 'nanuquant';
+ * import { sharpe, maxDrawdown, cagr } from 'nanuquant-ts';
  *
  * const returns = [0.01, -0.02, 0.015, -0.01, 0.02];
  * console.log('Sharpe:', sharpe(returns));

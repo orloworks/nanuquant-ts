@@ -1,5 +1,5 @@
 {
-  "name": "nanuquant",
+  "name": "nanuquant-ts",
   "version": "1.0.0",
   "description": "Zero-dependency TypeScript library for quantitative finance metrics, portfolio optimization, and risk analysis",
   "main": "dist/index.js",
@@ -15,7 +15,8 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsup src/index.ts --format cjs,esm --dts --clean",
