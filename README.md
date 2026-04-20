@@ -175,10 +175,6 @@ resetConfig(); // Back to defaults
 
 See [API.md](./API.md) for the complete API reference.
 
-## Contributing
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup and guidelines.
-
 ## Acknowledgments
 
 The core metrics in this library draw heavily from the conventions and formulas established by [**QuantStats**](https://github.com/ranaroussi/quantstats) by Ran Aroussi. QuantStats set the standard for how portfolio analytics should work in Python, and nanuquant follows its lead on metric definitions, annualization conventions, and rolling window defaults. If you're working in Python and need portfolio tearsheets and visualization, QuantStats is the tool to reach for.
