@@ -177,7 +177,7 @@ See [API.md](./API.md) for the complete API reference.
 
 ## Acknowledgments
 
-The core metrics in this library draw heavily from the conventions and formulas established by [**QuantStats**](https://github.com/ranaroussi/quantstats) by Ran Aroussi. QuantStats set the standard for how portfolio analytics should work in Python, and nanuquant follows its lead on metric definitions, annualization conventions, and rolling window defaults. If you're working in Python and need portfolio tearsheets and visualization, QuantStats is the tool to reach for.
+[**QuantStats**](https://github.com/ranaroussi/quantstats) by Ran Aroussi was the original inspiration. It introduced a clean API for portfolio analytics in Python and popularized many of the metric naming conventions used here. NanuQuant goes further -- full portfolio optimization, walk-forward backtesting, covariance estimation, and advanced risk metrics -- but QuantStats deserves credit for pointing the way. If you need tearsheets, that's still QuantStats' strength.
 
 ## Related Projects
 
