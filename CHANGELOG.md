@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0
+
+### Added
+- `entropicVar`: Entropic Value at Risk, a coherent risk measure that bounds CVaR. Signed like the other VaR functions and matches Python nanuquant's `entropic_var` to ~1e-12.
+
 ## 2.0.1
 
 ### Fixed

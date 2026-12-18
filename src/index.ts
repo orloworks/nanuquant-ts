@@ -88,6 +88,7 @@ export {
   historicalVar,
   historicalCvar,
   cornishFisherVar,
+  entropicVar,
   toDrawdownSeries,
   maxDrawdown,
   ulcerIndex,

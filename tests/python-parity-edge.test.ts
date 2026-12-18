@@ -21,6 +21,10 @@ import {
   rollingSortino,
   rollingBeta,
   cornishFisherVar,
+  entropicVar,
+  historicalCvar,
+  InsufficientDataError,
+  MetricsError,
 } from "../src/index.js";
 import { readFileSync } from "fs";
 
@@ -112,5 +116,33 @@ describe("python parity: higher moments use population moments", () => {
   it("cornishFisherVar matches nanuquant.institutional.cornish_fisher_var", () => {
     // ~1e-9 apart: the normal PPF approximations differ.
     expect(cornishFisherVar(returns)).toBeCloseTo(-0.032828845768897975, 9);
+  });
+});
+
+describe("python parity: entropicVar", () => {
+  const { returns } = JSON.parse(readFileSync(new URL("./fixtures/inputs.json", import.meta.url), "utf8"));
+  it("matches nanuquant.institutional.entropic_var", () => {
+    expect(entropicVar(returns, { confidence: 0.9 })).toBeCloseTo(-0.0435249279179963, 12);
+    expect(entropicVar(returns)).toBeCloseTo(-0.04972333346119755, 12);
+    expect(entropicVar(returns, { confidence: 0.99 })).toBeCloseTo(-0.061426961520566516, 12);
+  });
+  it("is beyond CVaR", () => {
+    expect(entropicVar(returns)).toBeLessThan(historicalCvar(returns));
+  });
+  it("is the worst loss when 1 - confidence <= its share of observations", () => {
+    expect(entropicVar([0.01, -0.02, 0.03, -0.05, 0, 0.01, -0.01, 0.02, -0.03, 0.04])).toBe(-0.05);
+    expect(entropicVar(Array(10).fill(0.01))).toBe(0.01);
+  });
+  it("matches Python on large losses without overflow", () => {
+    const r = Array.from({ length: 5 }, () => [0.5, -0.9, 0.3, -0.4, 0.2, 0.1, -0.2, 0.6, 0.7, -0.8]).flat();
+    expect(entropicVar(r, { confidence: 0.85 })).toBeCloseTo(-0.8859779100883918, 12);
+    expect(entropicVar([30, -0.9, 25, -0.4, 0.2, 0.1, -0.2, 0.6, 40, -0.8], { confidence: 0.8 })).toBeCloseTo(
+      -0.8616675541462259,
+      12
+    );
+  });
+  it("validates like Python", () => {
+    expect(() => entropicVar(returns.slice(0, 9))).toThrow(InsufficientDataError);
+    expect(() => entropicVar(returns, { confidence: 1 })).toThrow(MetricsError);
   });
 });

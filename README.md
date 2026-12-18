@@ -35,7 +35,7 @@ All returns are decimal fractions: `0.01` = 1%.
 
 ### Core Metrics
 - **Returns**: `comp`, `cagr`, `avgReturn`, `winRate`, `payoffRatio`, `profitFactor`, `consecutiveWins`, `consecutiveLosses`
-- **Risk**: `volatility`, `varMetric`, `cvar`, `historicalVar`, `historicalCvar`, `cornishFisherVar`, `maxDrawdown`, `drawdownDetails`, `ulcerIndex`, `downsideDeviation`
+- **Risk**: `volatility`, `varMetric`, `cvar`, `historicalVar`, `historicalCvar`, `cornishFisherVar`, `entropicVar`, `maxDrawdown`, `drawdownDetails`, `ulcerIndex`, `downsideDeviation`
 - **Performance**: `sharpe`, `sortino`, `calmar`, `omega`, `greeks`, `informationRatio`, `treynorRatio`, `kellyCriterion`
 - **Correlation**: `correlation`, `covariance`, `downsideCorrelation`, `upsideCorrelation`, `rollingCorrelation`
 - **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`
@@ -64,7 +64,7 @@ All returns are decimal fractions: `0.01` = 1%.
 ```ts
 import {
   volatility, varMetric, cvar,
-  historicalVar, cornishFisherVar,
+  historicalVar, cornishFisherVar, entropicVar,
   drawdownDetails, maxDrawdownDuration
 } from 'nanuquant-ts';
 
@@ -75,6 +75,7 @@ varMetric(returns, { confidence: 0.95 });     // Parametric VaR
 cvar(returns, { confidence: 0.95 });          // Expected Shortfall
 historicalVar(returns, { confidence: 0.95 }); // Empirical VaR
 cornishFisherVar(returns);                    // Skew/kurtosis adjusted VaR
+entropicVar(returns);                         // Entropic VaR (coherent, beyond CVaR)
 
 const episodes = drawdownDetails(returns);    // Individual drawdown episodes
 maxDrawdownDuration(returns);                 // Duration of worst drawdown
