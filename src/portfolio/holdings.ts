@@ -1,0 +1,106 @@
+/**
+ * Risk of the current holdings, as opposed to the strategy's own return history.
+ * Ports Python nanuquant's `holdings_returns` and `marginal_contribution_to_risk`.
+ */
+
+import { InsufficientDataError, MetricsError } from '../exceptions';
+import { sampleCovMatrix } from './covariance';
+
+export interface MCRResult {
+  /** Marginal contribution to risk per asset: (Σw)_i / σ_p. */
+  mcr: number[];
+  /** Share of portfolio risk per asset: w_i · MCR_i / σ_p (sums to 1). */
+  pcr: number[];
+  /** Portfolio volatility per period (not annualised). */
+  totalRisk: number;
+}
+
+function checkInputs(returnSeries: number[][], weights: number[]): void {
+  if (weights.length !== returnSeries.length) {
+    throw new MetricsError(
+      `Weight count (${weights.length}) must match asset count (${returnSeries.length})`
+    );
+  }
+  if (!weights.every(Number.isFinite)) {
+    throw new MetricsError('Weights must be finite');
+  }
+  const T = returnSeries.length > 0 ? returnSeries[0].length : 0;
+  if (returnSeries.some((s) => s.length !== T)) {
+    throw new MetricsError('Every asset return series must have the same length');
+  }
+}
+
+/** Indices of the periods where every listed asset has a return (no NaN). */
+function completeRows(returnSeries: number[][], assets: number[]): number[] {
+  const T = returnSeries.length > 0 ? returnSeries[0].length : 0;
+  const rows: number[] = [];
+  for (let t = 0; t < T; t++) {
+    if (assets.every((i) => !Number.isNaN(returnSeries[i][t]))) rows.push(t);
+  }
+  return rows;
+}
+
+/**
+ * Returns the current holdings would have earned over the given history.
+ *
+ * Historical simulation of today's book: each period's return is Σ w_i · r_i with the
+ * weights held constant. Pass the result to any return-based metric (`historicalVar`,
+ * `cvar`, `volatility`...) to measure what is held now rather than what was held then.
+ * Constant weights are exact for a one-period horizon and an approximation over longer
+ * ones. Linear positions only: options need a delta or full revaluation.
+ *
+ * @param returnSeries - returnSeries[i] = asset i's returns (all the same length).
+ * @param weights - Position value / NAV per asset. Signed (negative is short) and not
+ *   renormalised: a sum above 1 is leverage, below 1 holds the rest in cash at 0 return.
+ * @returns Portfolio return per period. Periods where an asset with a non-zero weight is
+ *   NaN are dropped; zero-weight assets never drop a period.
+ *
+ * @example
+ * ```ts
+ * holdingsReturns([[0.01, -0.02, 0.03], [0.02, 0.01, -0.01]], [0.5, 0.25]);
+ * // [0.01, -0.0075, 0.0125]
+ * ```
+ */
+export function holdingsReturns(returnSeries: number[][], weights: number[]): number[] {
+  checkInputs(returnSeries, weights);
+  const held = weights.flatMap((w, i) => (w !== 0 ? [i] : []));
+  return completeRows(returnSeries, held).map((t) => {
+    let r = 0;
+    for (const i of held) r += weights[i] * returnSeries[i][t];
+    return r;
+  });
+}
+
+/**
+ * Marginal contribution to risk (Euler decomposition) of the given weights, from the
+ * sample covariance of the periods where every asset is present.
+ *
+ * @param returnSeries - returnSeries[i] = asset i's returns (all the same length).
+ * @param weights - Weight per asset.
+ * @throws InsufficientDataError if fewer than two periods have every asset present.
+ */
+export function marginalContributionToRisk(
+  returnSeries: number[][],
+  weights: number[]
+): MCRResult {
+  if (returnSeries.length === 0) throw new MetricsError('Returns matrix is empty');
+  checkInputs(returnSeries, weights);
+  const n = returnSeries.length;
+  const rows = completeRows(returnSeries, weights.map((_, i) => i));
+  if (rows.length < 2) {
+    throw new InsufficientDataError(2, rows.length, 'marginalContributionToRisk');
+  }
+  const cov = sampleCovMatrix(returnSeries.map((s) => rows.map((t) => s[t])));
+
+  const sigmaW = cov.map((row) => row.reduce((acc, c, j) => acc + c * weights[j], 0));
+  const portVar = weights.reduce((acc, w, i) => acc + w * sigmaW[i], 0);
+  if (portVar <= 0) {
+    return { mcr: new Array(n).fill(0), pcr: new Array(n).fill(1 / n), totalRisk: 0 };
+  }
+  const portVol = Math.sqrt(portVar);
+  const mcr = sigmaW.map((v) => v / portVol);
+  let pcr = mcr.map((m, i) => (weights[i] * m) / portVol);
+  const pcrSum = pcr.reduce((a, b) => a + b, 0);
+  if (pcrSum > 0) pcr = pcr.map((p) => p / pcrSum);
+  return { mcr, pcr, totalRisk: portVol };
+}

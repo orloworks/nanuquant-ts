@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.0
+
+### Added
+- `holdingsReturns(returnSeries, weights)`: the returns today's holdings would have earned over the assets' history (historical simulation, constant weights). Pass it to `historicalVar`, `cvar`, `volatility` or any other return metric to measure the current book rather than the strategy's past. Weights are position value / NAV, signed and not renormalised (leverage and cash count); periods where a held asset is NaN are dropped, zero-weight assets never drop a period. Matches Python nanuquant's `holdings_returns` (rtol 1e-10).
+- `marginalContributionToRisk(returnSeries, weights)` and the `MCRResult` type: Euler risk decomposition (marginal and percentage contribution per asset, portfolio volatility), ported from Python nanuquant's `marginal_contribution_to_risk` (rtol 1e-8).
+
 ## 2.2.1
 
 ### Changed
