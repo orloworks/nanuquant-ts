@@ -20,7 +20,9 @@ import {
   rollingVolatility,
   rollingSortino,
   rollingBeta,
+  cornishFisherVar,
 } from "../src/index.js";
+import { readFileSync } from "fs";
 
 const close = (actual: number[], expected: (number | null)[]) => {
   expect(actual).toHaveLength(expected.length);
@@ -102,5 +104,13 @@ describe("python parity: rolling windows with gaps", () => {
       rollingBeta([0.01, -0.02, 0.015, 0.03, 0.01, -0.01, 0.02], [0.005, -0.01, NaN, 0.02, 0, -0.02, 0.01], { rollingPeriod: 3 }),
       [null, null, null, null, null, 1, 1]
     );
+  });
+});
+
+describe("python parity: higher moments use population moments", () => {
+  const { returns } = JSON.parse(readFileSync(new URL("./fixtures/inputs.json", import.meta.url), "utf8"));
+  it("cornishFisherVar matches nanuquant.institutional.cornish_fisher_var", () => {
+    // ~1e-9 apart: the normal PPF approximations differ.
+    expect(cornishFisherVar(returns)).toBeCloseTo(-0.032828845768897975, 9);
   });
 });
