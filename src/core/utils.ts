@@ -102,17 +102,51 @@ export function quantile(arr: number[], q: number): number {
   if (arr.length === 0) return NaN;
   if (arr.length === 1) return arr[0];
 
-  const sorted = Float64Array.from(arr).sort(); // numeric sort, no comparator calls
-  const pos = (sorted.length - 1) * q;
+  const buf = Float64Array.from(arr);
+  const pos = (buf.length - 1) * q;
   const lower = Math.floor(pos);
   const upper = Math.ceil(pos);
 
-  if (lower === upper) {
-    return sorted[lower];
+  // NaN breaks selection's comparisons; keep the sort path (NaN sorts last) for it.
+  for (let i = 0; i < buf.length; i++) {
+    if (Number.isNaN(buf[i])) {
+      buf.sort();
+      return lower === upper ? buf[lower] : buf[lower] + (buf[upper] - buf[lower]) * (pos - lower);
+    }
   }
 
-  // Linear interpolation
-  return sorted[lower] + (sorted[upper] - sorted[lower]) * (pos - lower);
+  const lo = selectKth(buf, lower);
+  if (lower === upper) return lo;
+  // After selection everything right of `lower` is >= it, so the next order statistic is their min.
+  let hi = Infinity;
+  for (let i = lower + 1; i < buf.length; i++) if (buf[i] < hi) hi = buf[i];
+  return lo + (hi - lo) * (pos - lower);
+}
+
+/** Quickselect: partially reorder `a` in place so a[k] is its k-th smallest value; O(n) on average. */
+function selectKth(a: Float64Array, k: number): number {
+  let lo = 0;
+  let hi = a.length - 1;
+  while (hi > lo) {
+    const pivot = a[(lo + hi) >> 1];
+    let i = lo;
+    let j = hi;
+    while (i <= j) {
+      while (a[i] < pivot) i++;
+      while (a[j] > pivot) j--;
+      if (i <= j) {
+        const t = a[i];
+        a[i] = a[j];
+        a[j] = t;
+        i++;
+        j--;
+      }
+    }
+    if (k <= j) hi = j;
+    else if (k >= i) lo = i;
+    else break; // a[j+1..i-1] all equal the pivot, k among them
+  }
+  return a[k];
 }
 
 /**

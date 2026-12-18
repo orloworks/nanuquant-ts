@@ -6,7 +6,7 @@
  * statistical distribution functions (chi-squared, etc.) that need scipy.
  */
 
-import { mean, std, sum, filter, quantile, map } from './utils';
+import { mean, std, filter, quantile } from './utils';
 import { validateReturns } from './validation';
 
 /**
@@ -36,7 +36,12 @@ export function skewness(returns: number[]): number {
   }
 
   // Calculate third moment
-  const m3 = sum(map(validated, (x) => Math.pow((x - m) / s, 3))) / n;
+  let s3 = 0;
+  for (let i = 0; i < n; i++) {
+    const z = (validated[i] - m) / s;
+    s3 += z * z * z; // not Math.pow: ~10x faster here
+  }
+  const m3 = s3 / n;
 
   // Bias correction factor (Fisher-Pearson)
   const correction = Math.sqrt((n * (n - 1))) / (n - 2);
@@ -71,7 +76,12 @@ export function kurtosis(returns: number[]): number {
   }
 
   // Calculate fourth moment
-  const m4 = sum(map(validated, (x) => Math.pow((x - m) / s, 4))) / n;
+  let s4 = 0;
+  for (let i = 0; i < n; i++) {
+    const z2 = ((validated[i] - m) / s) ** 2;
+    s4 += z2 * z2;
+  }
+  const m4 = s4 / n;
 
   // Bias correction factor (Fisher)
   const g2 = m4 - 3; // excess kurtosis (raw)

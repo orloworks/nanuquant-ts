@@ -10,7 +10,6 @@ import {
   getAnnualizationFactor,
   mean,
   std,
-  sum,
   min as arrayMin,
   quantile,
   filter,
@@ -132,16 +131,23 @@ export function cvar(
   const varThreshold = varMetric(validated, { sigma, confidence });
 
   // Filter observations at or below VaR to compute expected shortfall
-  const tailLosses = filter(validated, (r) => r <= varThreshold);
+  let tailTotal = 0;
+  let nTail = 0;
+  for (let i = 0; i < validated.length; i++) {
+    if (validated[i] <= varThreshold) {
+      tailTotal += validated[i];
+      nTail++;
+    }
+  }
 
-  if (tailLosses.length === 0) {
+  if (nTail === 0) {
     // With small samples, the parametric VaR can be more extreme than any
     // observed return. Return the worst observed return as the best
     // empirical tail estimate rather than the parametric extrapolation.
     return arrayMin(validated);
   }
 
-  return mean(tailLosses);
+  return tailTotal / nTail;
 }
 
 /**
@@ -202,12 +208,18 @@ export function maxDrawdown(returns: number[]): number {
     return 0.0;
   }
 
-  const ddSeries = toDrawdownSeries(validated);
-  if (ddSeries.length === 0) {
-    return 0.0;
+  // Same recurrence as toDrawdownSeries, minimum tracked inline; validated has no NaN.
+  let wealth = 1.0;
+  let peak = 1.0;
+  let worstDd = 0.0;
+  for (let i = 0; i < validated.length; i++) {
+    wealth *= 1 + validated[i];
+    if (wealth <= 0) return -1.0; // ruin: drawdown stays at -1, the floor
+    if (wealth > peak) peak = wealth;
+    const dd = wealth / peak - 1.0;
+    if (dd < worstDd) worstDd = dd;
   }
-
-  return arrayMin(ddSeries);
+  return worstDd;
 }
 
 /**
@@ -236,7 +248,8 @@ export function ulcerIndex(returns: number[]): number {
   const ddSeries = toDrawdownSeries(validated);
 
   // Square the drawdowns and sum
-  const ddSquaredSum = sum(map(ddSeries, (d) => d * d));
+  let ddSquaredSum = 0;
+  for (let i = 0; i < ddSeries.length; i++) ddSquaredSum += ddSeries[i] * ddSeries[i];
 
   // Use (n - 1) denominator to match QuantStats
   return Math.sqrt(ddSquaredSum / (n - 1));
@@ -273,15 +286,21 @@ export function downsideDeviation(
   const n = validated.length;
 
   // Get returns below target
-  const excess = map(validated, (r) => r - mar);
-  const negativeReturns = filter(excess, (r) => r < 0);
+  // Sum of squared returns below target, divided by total count
+  let squaredSum = 0;
+  let nBelow = 0;
+  for (let i = 0; i < n; i++) {
+    const d = validated[i] - mar;
+    if (d < 0) {
+      squaredSum += d * d;
+      nBelow++;
+    }
+  }
 
-  if (negativeReturns.length === 0) {
+  if (nBelow === 0) {
     return 0.0;
   }
 
-  // Sum of squared negative returns divided by total count
-  const squaredSum = sum(map(negativeReturns, (r) => r * r));
   const dd = Math.sqrt(squaredSum / n);
 
   if (annualize) {
@@ -351,15 +370,22 @@ export function historicalCvar(
 
   const { confidence = 0.95 } = options;
   const varThreshold = historicalVar(validated, { confidence });
-  const tailLosses = filter(validated, (r) => r <= varThreshold);
+  let tailTotal = 0;
+  let nTail = 0;
+  for (let i = 0; i < validated.length; i++) {
+    if (validated[i] <= varThreshold) {
+      tailTotal += validated[i];
+      nTail++;
+    }
+  }
 
-  if (tailLosses.length === 0) {
+  if (nTail === 0) {
     // With very few observations, no returns may fall at or below the
     // quantile-based threshold. Return the worst observed return.
     return arrayMin(validated);
   }
 
-  return mean(tailLosses);
+  return tailTotal / nTail;
 }
 
 /**
