@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.0
+
+### Added
+- Risk-free as a series. `sharpe`, `sortino`, `omega`, `rollingSharpe` and `rollingSortino` accept `riskFreeRate` as an annual rate (as before) or as per-period risk-free returns aligned with the returns, such as daily BIL or SGOV returns, subtracted period by period. A period with a missing risk-free value is dropped by point metrics and makes its windows NaN in rolling metrics.
+- `excessReturns(returns, riskFree)` and the `RiskFree` type.
+
+### Changed
+- `sharpe` and `rollingSharpe` divide by the standard deviation of excess returns rather than raw returns. The two are equal for a constant rate (QuantStats does the same), so existing results are unchanged (to the last bit or two of rounding); the difference only matters for a varying series.
+
 ## 2.1.1
 
 ### Performance

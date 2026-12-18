@@ -285,6 +285,21 @@ Returns the minimum or maximum value in an array.
 
 ## Returns Metrics
 
+### excessReturns
+
+```typescript
+type RiskFree = number | number[];
+
+function excessReturns(
+  returns: number[],
+  riskFree?: RiskFree,                 // Default: 0
+  options?: { periodsPerYear?: number } // Default: config (252)
+): number[]
+```
+Returns minus a risk-free rate, position by position. A `number` is an annualized rate, subtracted as `rate / periodsPerYear`. A `number[]` is the per-period return of a cash proxy (daily BIL or SGOV returns, say), the same length as `returns`, subtracted day by day. A period where either value is NaN comes out NaN. Throws `MetricsError` on a length mismatch.
+
+`sharpe`, `sortino`, `omega`, `rollingSharpe` and `rollingSortino` accept the same `RiskFree` in `riskFreeRate`. Point metrics drop a period with a missing risk-free value; rolling metrics make its windows NaN. Metrics that apply the rate once to an annual figure (`treynorRatio`, `ulcerPerformanceIndex`) take a rate only; pass them `excessReturns(r, series)` with rate 0 instead.
+
 ### comp
 
 ```typescript
@@ -521,17 +536,17 @@ Average recovery duration across recovered episodes.
 ```typescript
 function sharpe(
   returns: number[],
-  options?: { riskFreeRate?: number; periodsPerYear?: number }
+  options?: { riskFreeRate?: RiskFree; periodsPerYear?: number }
 ): number
 ```
-Sharpe ratio = (excess return) / volatility.
+Sharpe ratio = mean excess return / sample std of excess returns. See [excessReturns](#excessreturns) for `RiskFree`.
 
 ### sortino
 
 ```typescript
 function sortino(
   returns: number[],
-  options?: { riskFreeRate?: number; periodsPerYear?: number }
+  options?: { riskFreeRate?: RiskFree; periodsPerYear?: number }
 ): number
 ```
 Sortino ratio = mean excess return / downside deviation.
@@ -551,7 +566,7 @@ Calmar ratio = CAGR / |max drawdown|.
 ```typescript
 function omega(
   returns: number[],
-  options?: { threshold?: number; riskFreeRate?: number; periodsPerYear?: number }
+  options?: { threshold?: number; riskFreeRate?: RiskFree; periodsPerYear?: number }
 ): number
 ```
 Omega ratio = probability-weighted gains / losses.
@@ -810,7 +825,7 @@ function rollingVolatility(
 function rollingSharpe(
   returns: number[],
   options?: {
-    riskFreeRate?: number;     // Default: 0
+    riskFreeRate?: RiskFree;   // Default: 0 (rate or per-period series)
     rollingPeriod?: number;    // Default: 126
     periodsPerYear?: number;   // Default: config (252)
     annualize?: boolean;       // Default: true
@@ -824,7 +839,7 @@ function rollingSharpe(
 function rollingSortino(
   returns: number[],
   options?: {
-    riskFreeRate?: number;     // Default: 0
+    riskFreeRate?: RiskFree;   // Default: 0 (rate or per-period series)
     rollingPeriod?: number;    // Default: 126
     periodsPerYear?: number;   // Default: config (252)
     annualize?: boolean;       // Default: true

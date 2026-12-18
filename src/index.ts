@@ -63,7 +63,10 @@ export {
 } from "./core/utils";
 
 // Returns metrics
+export type { RiskFree } from "./core/returns";
+
 export {
+  excessReturns,
   comp,
   cagr,
   avgReturn,

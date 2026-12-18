@@ -178,6 +178,10 @@ setConfig(new MetricsConfig({
 // Per-call overrides always available
 sharpe(returns, { riskFreeRate: 0.05, periodsPerYear: 12 });
 
+// Or a risk-free series: the daily returns of a cash proxy (BIL, SGOV), same length as returns
+sharpe(returns, { riskFreeRate: bilDailyReturns });
+excessReturns(returns, bilDailyReturns); // the excess series itself
+
 resetConfig(); // Back to defaults
 ```
 
