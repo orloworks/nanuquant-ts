@@ -27,11 +27,17 @@ describe('excessReturns', () => {
     expect(out[1]).toBeCloseTo(0.0199, 15);
   });
 
-  it('subtracts a series position by position, NaN where either side is missing', () => {
-    const out = excessReturns([0.01, NaN, 0.03], [0.001, 0.001, NaN]);
-    expect(out[0]).toBeCloseTo(0.009, 15);
+  it('carries the prior rf value over a gap, back-fills leading gaps, keeps NaN returns', () => {
+    const out = excessReturns([0.01, NaN, 0.03, 0.04], [NaN, 0.002, NaN, 0.001]);
+    expect(out[0]).toBeCloseTo(0.008, 15);
     expect(out[1]).toBeNaN();
-    expect(out[2]).toBeNaN();
+    expect(out[2]).toBeCloseTo(0.028, 15);
+    expect(out[3]).toBeCloseTo(0.039, 15);
+  });
+
+  it('rejects a risk-free series with no values', () => {
+    expect(() => excessReturns([0.01, 0.02], [NaN, NaN])).toThrow(MetricsError);
+    expect(excessReturns([], [])).toEqual([]);
   });
 
   it('rejects a series of the wrong length and non-numbers', () => {
@@ -69,15 +75,15 @@ describe('metrics with a risk-free series', () => {
     expect(omega(returns, { riskFreeRate: rf })).toBe(omega(excess, { riskFreeRate: 0 }));
   });
 
-  it('drops a period whose risk-free value is missing', () => {
+  it('a missing rf day uses the prior day', () => {
     const gap = rf.slice();
     gap[10] = NaN;
-    const kept = returns.filter((_, i) => i !== 10);
-    const keptRf = rf.filter((_, i) => i !== 10);
-    expect(sharpe(returns, { riskFreeRate: gap })).toBe(sharpe(kept, { riskFreeRate: keptRf }));
+    const filled = rf.slice();
+    filled[10] = rf[9];
+    expect(sharpe(returns, { riskFreeRate: gap })).toBe(sharpe(returns, { riskFreeRate: filled }));
   });
 
-  it('rolling Sharpe and Sortino stay positional; a missing rf value NaNs its windows', () => {
+  it('rolling Sharpe and Sortino stay positional; a missing rf day uses the prior day', () => {
     const w = 20;
     expect(rollingSharpe(returns, { riskFreeRate: rf, rollingPeriod: w })).toEqual(
       rollingSharpe(excess, { rollingPeriod: w })
@@ -88,11 +94,11 @@ describe('metrics with a risk-free series', () => {
 
     const gap = rf.slice();
     gap[30] = NaN;
-    const rs = rollingSharpe(returns, { riskFreeRate: gap, rollingPeriod: w });
-    expect(rs).toHaveLength(returns.length);
-    expect(rs[29]).not.toBeNaN();
-    for (let i = 30; i < 30 + w; i++) expect(rs[i]).toBeNaN();
-    expect(rs[30 + w]).not.toBeNaN();
+    const filled = rf.slice();
+    filled[30] = rf[29];
+    expect(rollingSharpe(returns, { riskFreeRate: gap, rollingPeriod: w })).toEqual(
+      rollingSharpe(returns, { riskFreeRate: filled, rollingPeriod: w })
+    );
   });
 
   it('throws on a length mismatch', () => {
