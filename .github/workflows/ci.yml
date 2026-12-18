@@ -1,10 +1,13 @@
 name: CI
 
+# Dispatch only: the local gate (`npm run ci`, pre-push hook) runs on every push, and
+# release.yml runs the suite before publishing. Run this by hand: gh workflow run CI --ref <branch>
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -19,6 +22,4 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - run: npm run ci
