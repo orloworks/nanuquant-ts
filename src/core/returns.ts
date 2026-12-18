@@ -30,14 +30,16 @@ export type RiskFree = number | number[];
 /**
  * Subtract a risk-free rate or series from returns, position by position.
  *
- * A period where either value is NaN comes out NaN, so point metrics drop it and
- * rolling metrics treat it as missing.
+ * A NaN in the risk-free series (a day the cash proxy didn't print) takes the prior
+ * period's value; leading NaNs take the first available one. A NaN return stays NaN,
+ * so point metrics drop it and rolling metrics treat it as missing.
  *
  * @param returns - Period returns.
  * @param riskFree - Annualized rate, or per-period risk-free returns of the same length. Default: 0.
  * @param options.periodsPerYear - Used to de-annualize a scalar rate. Default: global config (252).
  * @returns Excess returns, same length as `returns`.
- * @throws MetricsError if a risk-free series has a different length than `returns`.
+ * @throws MetricsError if a risk-free series has a different length than `returns`,
+ *   or has no value at all.
  *
  * @example
  * ```ts
@@ -63,7 +65,14 @@ export function excessReturns(
     if (riskFree.length !== n) {
       throw new MetricsError(`Risk-free series length (${riskFree.length}) != returns length (${n})`);
     }
-    for (let i = 0; i < n; i++) out[i] = check(returns[i]) - check(riskFree[i]);
+    // Leading gaps back-fill from the first value; later gaps carry the prior one.
+    let last = riskFree.find((v) => !Number.isNaN(v)) ?? NaN;
+    if (n > 0 && Number.isNaN(last)) throw new MetricsError('Risk-free series has no values');
+    for (let i = 0; i < n; i++) {
+      const r = check(riskFree[i]);
+      if (!Number.isNaN(r)) last = r;
+      out[i] = check(returns[i]) - last;
+    }
   }
   return out;
 }

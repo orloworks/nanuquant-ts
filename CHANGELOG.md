@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.1
+
+### Changed
+- A missing (NaN) value in a risk-free series now takes the prior period's value, and leading gaps take the first available one, instead of dropping the period (point metrics) or making its windows NaN (rolling metrics). A cash proxy that skips a day shouldn't cost you a return. A risk-free series with no values at all throws `MetricsError`.
+
 ## 2.2.0
 
 ### Added
