@@ -114,8 +114,7 @@ describe("python parity: rolling windows with gaps", () => {
 describe("python parity: higher moments use population moments", () => {
   const { returns } = JSON.parse(readFileSync(new URL("./fixtures/inputs.json", import.meta.url), "utf8"));
   it("cornishFisherVar matches nanuquant.institutional.cornish_fisher_var", () => {
-    // ~1e-9 apart: the normal PPF approximations differ.
-    expect(cornishFisherVar(returns)).toBeCloseTo(-0.032828845768897975, 9);
+    expect(cornishFisherVar(returns)).toBeCloseTo(-0.032828845768897975, 14);
   });
 });
 

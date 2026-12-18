@@ -39,6 +39,8 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Returns**: `comp`, `cagr`, `avgReturn`, `winRate`, `payoffRatio`, `profitFactor`, `consecutiveWins`, `consecutiveLosses`
 - **Risk**: `volatility`, `varMetric`, `cvar`, `historicalVar`, `historicalCvar`, `cornishFisherVar`, `entropicVar`, `maxDrawdown`, `drawdownDetails`, `ulcerIndex`, `downsideDeviation`
 - **Performance**: `sharpe`, `sortino`, `calmar`, `omega`, `greeks`, `informationRatio`, `treynorRatio`, `kellyCriterion`
+- **Trading**: `smartSharpe`, `smartSortino`, `adjustedSortino`, `autocorrPenalty`, `riskOfRuin`, `cpcIndex`, `serenityIndex`, `exposure`
+- **Sharpe robustness** (Bailey & López de Prado): `probabilisticSharpeRatio`, `deflatedSharpeRatio`, `minimumTrackRecordLength`, `expectedMaxSharpe`, `deflatedSharpeHaircut`
 - **Correlation**: `correlation`, `covariance`, `downsideCorrelation`, `upsideCorrelation`, `rollingCorrelation`
 - **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`
 - **Rolling**: `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks`

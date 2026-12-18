@@ -12,6 +12,8 @@ Complete API reference for all exported functions, types, and classes.
 - [Returns Metrics](#returns-metrics)
 - [Risk Metrics](#risk-metrics)
 - [Performance Metrics](#performance-metrics)
+- [Trading Metrics](#trading-metrics)
+- [Sharpe Robustness](#sharpe-robustness)
 - [Correlation Metrics](#correlation-metrics)
 - [Distribution Metrics](#distribution-metrics)
 - [Rolling Metrics](#rolling-metrics)
@@ -679,6 +681,106 @@ Pearson correlation with benchmark (-1 to 1).
 
 ---
 
+## Trading Metrics
+
+The ratios here take `riskFreeRate` as an annual rate only. For a per-period risk-free series, pass `excessReturns(returns, rf)` and leave the rate at 0; a series throws `TypeError`.
+
+### autocorrPenalty
+
+```typescript
+function autocorrPenalty(returns: number[]): number
+```
+`sqrt(1 + 2 * sum_{k=1}^{n-1} ((n - k) / n) * |rho1|^k)`, with `rho1` the lag-1 autocorrelation. 1 for fewer than 3 returns.
+
+### smartSharpe / smartSortino
+
+```typescript
+function smartSharpe(returns: number[], options?: { riskFreeRate?: number; periodsPerYear?: number }): number
+function smartSortino(returns: number[], options?: { riskFreeRate?: number; periodsPerYear?: number }): number
+```
+`sharpe` or `sortino` divided by `autocorrPenalty`. 0 for fewer than 3 returns.
+
+### adjustedSortino
+
+```typescript
+function adjustedSortino(returns: number[], options?: { riskFreeRate?: number; periodsPerYear?: number }): number
+```
+`sortino / sqrt(2)`, comparable with the Sharpe ratio.
+
+### riskOfRuin
+
+```typescript
+function riskOfRuin(returns: number[]): number
+```
+`((1 - W) / (1 + W))^n` with `W` the win rate and `n` the number of periods. 1 with no wins.
+
+### cpcIndex
+
+```typescript
+function cpcIndex(returns: number[]): number
+```
+`profitFactor * winRate * payoffRatio`.
+
+### serenityIndex
+
+```typescript
+function serenityIndex(returns: number[], options?: { cvarMethod?: 'parametric' | 'empirical' }): number
+```
+`sum(returns) / (ulcerIndex * pitfall)`, with `pitfall = -CVaR(drawdowns) / std(returns)`. `'parametric'` (default) takes the parametric CVaR of the drawdown series; `'empirical'` takes the mean of the `floor(0.05 m) + 1` lowest values of the drawdown series with a leading 0 for inception (`m` values in all).
+
+### exposure
+
+```typescript
+function exposure(returns: number[]): number
+```
+Share of periods with a non-zero return.
+
+---
+
+## Sharpe Robustness
+
+Bailey & López de Prado. `SR` is the per-period Sharpe ratio (population std); annualized benchmarks are divided by `sqrt(periodsPerYear)`. `g3` is the skewness and `g4` the raw kurtosis. All need at least 3 returns.
+
+### probabilisticSharpeRatio
+
+```typescript
+function probabilisticSharpeRatio(returns: number[], options?: { benchmarkSharpe?: number; periodsPerYear?: number }): number
+```
+`Phi((SR - SR*) * sqrt(n - 1) / sqrt(1 - g3 * SR + (g4 - 1) / 4 * SR^2))`.
+
+### expectedMaxSharpe
+
+```typescript
+function expectedMaxSharpe(nTrials: number, sharpeStd: number): number
+```
+`sharpeStd * ((1 - gamma) * PhiInv(1 - 1/N) + gamma * PhiInv(1 - 1/(N e)))`, gamma the Euler-Mascheroni constant. 0 for one trial.
+
+### deflatedSharpeRatio
+
+```typescript
+function deflatedSharpeRatio(returns: number[], options: { nTrials: number; sharpeStd: number; periodsPerYear?: number }): number
+```
+`probabilisticSharpeRatio` against `expectedMaxSharpe(nTrials, sharpeStd)` (`sharpeStd` annualized).
+
+### deflatedSharpeHaircut
+
+```typescript
+function deflatedSharpeHaircut(rawSharpe: number, nTrials: number, sharpeStd: number): number
+```
+`rawSharpe - expectedMaxSharpe(nTrials, sharpeStd)`.
+
+### minimumTrackRecordLength
+
+```typescript
+function minimumTrackRecordLength(
+  returns: number[],
+  options: { confidence?: number; benchmarkSharpe?: number; unit: 'obs' | 'years'; periodsPerYear?: number }
+): number
+```
+`ceil(1 + (1 - g3 * SR + (g4 - 1) / 4 * SR^2) * (PhiInv(confidence) / (SR - SR*))^2)` observations, or that divided by `periodsPerYear` for `'years'`. Infinity when SR does not exceed the benchmark.
+
+---
+
 ## Correlation Metrics
 
 ### correlation
@@ -1068,7 +1170,7 @@ Standard normal PDF.
 ```typescript
 function normCdf(x: number): number
 ```
-Standard normal CDF. Uses Abramowitz & Stegun approximation (error < 1.5×10^-7).
+Standard normal CDF via Cody's rational Chebyshev erfc (absolute error ~2×10^-16, full relative accuracy in the lower tail).
 
 ### normPpf
 
@@ -1082,7 +1184,7 @@ Normal quantile function (inverse CDF). Accuracy ~4.5×10^-4.
 ```typescript
 function normPpfAccurate(p: number, mean?: number, std?: number): number
 ```
-High-accuracy normal quantile using Acklam's algorithm. Relative error ~1.15×10^-9.
+High-accuracy normal quantile: Acklam's algorithm refined by one Halley step on `normCdf` (matches scipy to ~1e-15).
 
 ---
 

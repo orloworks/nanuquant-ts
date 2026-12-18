@@ -57,22 +57,22 @@ describe('Risk Metrics', () => {
 
   it('var 95% matches Python', () => {
     const result = varMetric(returns, { confidence: 0.95 });
-    assertClose(result, expected.var95, TOLERANCES.LOOSE, 'var95');
+    assertClose(result, expected.var95, TOLERANCES.TIGHT, 'var95');
   });
 
   it('var 99% matches Python', () => {
     const result = varMetric(returns, { confidence: 0.99 });
-    assertClose(result, expected.var99, TOLERANCES.LOOSE, 'var99');
+    assertClose(result, expected.var99, TOLERANCES.TIGHT, 'var99');
   });
 
   it('cvar 95% matches Python', () => {
     const result = cvar(returns, { confidence: 0.95 });
-    assertClose(result, expected.cvar95, TOLERANCES.LOOSE, 'cvar95');
+    assertClose(result, expected.cvar95, TOLERANCES.TIGHT, 'cvar95');
   });
 
   it('cvar 99% matches Python', () => {
     const result = cvar(returns, { confidence: 0.99 });
-    assertClose(result, expected.cvar99, TOLERANCES.LOOSE, 'cvar99');
+    assertClose(result, expected.cvar99, TOLERANCES.TIGHT, 'cvar99');
   });
 
   it('cvar includes returns at VaR boundary (<=, not <)', () => {

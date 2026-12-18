@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.4.0 (unreleased)
+
+### Added
+- Trading metrics, matching Python nanuquant (rtol 1e-8): `smartSharpe`, `smartSortino` (the ratio divided by `autocorrPenalty`), `adjustedSortino` (`sortino / sqrt(2)`), `autocorrPenalty` (`sqrt(1 + 2 * sum ((n - k) / n) * |rho1|^k)`), `riskOfRuin`, `cpcIndex`, `serenityIndex` and `exposure`. These take `riskFreeRate` as a rate only; for a risk-free series pass `excessReturns(returns, rf)` with rate 0, and a series throws `TypeError`.
+- `serenityIndex(returns, { cvarMethod: 'empirical' })`: the drawdown CVaR is the mean of the `floor(0.05 m) + 1` lowest values of the drawdown series with a leading 0 for inception, instead of the parametric CVaR (the default, which matches Python).
+- Sharpe robustness (Bailey & López de Prado): `probabilisticSharpeRatio`, `deflatedSharpeRatio(returns, { nTrials, sharpeStd })`, `minimumTrackRecordLength(returns, { confidence, benchmarkSharpe, unit: 'obs' | 'years' })`, `expectedMaxSharpe(nTrials, sharpeStd)` and `deflatedSharpeHaircut(rawSharpe, nTrials, sharpeStd)`. PSR and MinTRL match Python nanuquant; `expectedMaxSharpe` follows `sharpeStd * ((1 - gamma) * PhiInv(1 - 1/N) + gamma * PhiInv(1 - 1/(N e)))` and is tested against scipy.
+
+### Changed
+- `normCdf` uses Cody's rational Chebyshev erfc instead of the Abramowitz & Stegun approximation: absolute error ~2e-16 against scipy (was ~1e-7), with full relative accuracy in the lower tail. `normPpfAccurate` adds one Halley step and matches scipy's `norm.ppf` to ~1e-15. `varMetric`, `cvar` and `cornishFisherVar` now match Python to the last bit (they were ~1e-9 apart); their values move by up to ~1e-9 relative.
+
 ## 2.3.0
 
 ### Added

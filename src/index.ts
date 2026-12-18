@@ -121,6 +121,27 @@ export {
   benchmarkCorrelation,
 } from "./core/performance";
 
+// Trading metrics
+export {
+  autocorrPenalty,
+  smartSharpe,
+  smartSortino,
+  adjustedSortino,
+  riskOfRuin,
+  cpcIndex,
+  serenityIndex,
+  exposure,
+} from "./core/trades";
+
+// Sharpe robustness (Bailey & López de Prado)
+export {
+  probabilisticSharpeRatio,
+  deflatedSharpeRatio,
+  minimumTrackRecordLength,
+  expectedMaxSharpe,
+  deflatedSharpeHaircut,
+} from "./core/robustness";
+
 // Correlation metrics
 export {
   correlation,
