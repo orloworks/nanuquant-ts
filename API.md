@@ -12,6 +12,8 @@ Complete API reference for all exported functions, types, and classes.
 - [Returns Metrics](#returns-metrics)
 - [Risk Metrics](#risk-metrics)
 - [Performance Metrics](#performance-metrics)
+- [Trading Metrics](#trading-metrics)
+- [Sharpe Robustness](#sharpe-robustness)
 - [Correlation Metrics](#correlation-metrics)
 - [Distribution Metrics](#distribution-metrics)
 - [Rolling Metrics](#rolling-metrics)
@@ -527,6 +529,24 @@ function averageRecoveryTime(returns: number[]): number
 ```
 Average recovery duration across recovered episodes.
 
+### drawdownStats
+
+```typescript
+function drawdownStats(returns: number[]): DrawdownStats
+
+interface DrawdownStats {
+  maxDd: number;          // deepest episode (<= 0), 0 when there is none
+  maxDdDays: number;      // its duration (the first one on a tie)
+  longestDdDays: number;  // longest duration of any episode
+  avgDd: number;          // mean depth, the open episode included
+  avgDdDays: number;      // mean duration, the open episode included
+  currentDd: number;      // final wealth / running peak - 1
+  currentDdDays: number;  // duration of the open episode, 0 when there is none
+  episodes: number;       // episode count, the open one included
+}
+```
+Summarises every drawdown episode. An episode starts at a peak in wealth (starting capital 1.0 included) and ends on the first period whose wealth is strictly above that peak, so returning exactly to the peak does not end it. Its duration counts the periods after the peak and before the recovery: flat periods at the peak before the fall count, the recovery period does not, and an open episode counts every period after its peak. Durations are periods, not calendar days. Wealth at or below zero is ruin (-1). NaN returns are dropped.
+
 ---
 
 ## Performance Metrics
@@ -676,6 +696,106 @@ function benchmarkCorrelation(
 ): number
 ```
 Pearson correlation with benchmark (-1 to 1).
+
+---
+
+## Trading Metrics
+
+The ratios here take `riskFreeRate` as an annual rate only. For a per-period risk-free series, pass `excessReturns(returns, rf)` and leave the rate at 0; a series throws `TypeError`.
+
+### autocorrPenalty
+
+```typescript
+function autocorrPenalty(returns: number[]): number
+```
+`sqrt(1 + 2 * sum_{k=1}^{n-1} ((n - k) / n) * |rho1|^k)`, with `rho1` the lag-1 autocorrelation. 1 for fewer than 3 returns.
+
+### smartSharpe / smartSortino
+
+```typescript
+function smartSharpe(returns: number[], options?: { riskFreeRate?: number; periodsPerYear?: number }): number
+function smartSortino(returns: number[], options?: { riskFreeRate?: number; periodsPerYear?: number }): number
+```
+`sharpe` or `sortino` divided by `autocorrPenalty`. 0 for fewer than 3 returns.
+
+### adjustedSortino
+
+```typescript
+function adjustedSortino(returns: number[], options?: { riskFreeRate?: number; periodsPerYear?: number }): number
+```
+`sortino / sqrt(2)`, comparable with the Sharpe ratio.
+
+### riskOfRuin
+
+```typescript
+function riskOfRuin(returns: number[]): number
+```
+`((1 - W) / (1 + W))^n` with `W` the win rate and `n` the number of periods. 1 with no wins.
+
+### cpcIndex
+
+```typescript
+function cpcIndex(returns: number[]): number
+```
+`profitFactor * winRate * payoffRatio`.
+
+### serenityIndex
+
+```typescript
+function serenityIndex(returns: number[], options?: { cvarMethod?: 'parametric' | 'empirical' }): number
+```
+`sum(returns) / (ulcerIndex * pitfall)`, with `pitfall = -CVaR(drawdowns) / std(returns)`. `'parametric'` (default) takes the parametric CVaR of the drawdown series; `'empirical'` takes the mean of the `floor(0.05 m) + 1` lowest values of the drawdown series with a leading 0 for inception (`m` values in all).
+
+### exposure
+
+```typescript
+function exposure(returns: number[]): number
+```
+Share of periods with a non-zero return.
+
+---
+
+## Sharpe Robustness
+
+Bailey & López de Prado. `SR` is the per-period Sharpe ratio (population std); annualized benchmarks are divided by `sqrt(periodsPerYear)`. `g3` is the skewness and `g4` the raw kurtosis. All need at least 3 returns.
+
+### probabilisticSharpeRatio
+
+```typescript
+function probabilisticSharpeRatio(returns: number[], options?: { benchmarkSharpe?: number; periodsPerYear?: number }): number
+```
+`Phi((SR - SR*) * sqrt(n - 1) / sqrt(1 - g3 * SR + (g4 - 1) / 4 * SR^2))`.
+
+### expectedMaxSharpe
+
+```typescript
+function expectedMaxSharpe(nTrials: number, sharpeStd: number): number
+```
+`sharpeStd * ((1 - gamma) * PhiInv(1 - 1/N) + gamma * PhiInv(1 - 1/(N e)))`, gamma the Euler-Mascheroni constant. 0 for one trial.
+
+### deflatedSharpeRatio
+
+```typescript
+function deflatedSharpeRatio(returns: number[], options: { nTrials: number; sharpeStd: number; periodsPerYear?: number }): number
+```
+`probabilisticSharpeRatio` against `expectedMaxSharpe(nTrials, sharpeStd)` (`sharpeStd` annualized).
+
+### deflatedSharpeHaircut
+
+```typescript
+function deflatedSharpeHaircut(rawSharpe: number, nTrials: number, sharpeStd: number): number
+```
+`rawSharpe - expectedMaxSharpe(nTrials, sharpeStd)`.
+
+### minimumTrackRecordLength
+
+```typescript
+function minimumTrackRecordLength(
+  returns: number[],
+  options: { confidence?: number; benchmarkSharpe?: number; unit: 'obs' | 'years'; periodsPerYear?: number }
+): number
+```
+`ceil(1 + (1 - g3 * SR + (g4 - 1) / 4 * SR^2) * (PhiInv(confidence) / (SR - SR*))^2)` observations, or that divided by `periodsPerYear` for `'years'`. Infinity when SR does not exceed the benchmark.
 
 ---
 
@@ -957,7 +1077,7 @@ function histogram(
 ```
 Generates a histogram for the distribution of returns. Default bins=50.
 
-**Dated functions** (`yearlyReturns`, `monthlyReturns`, `weeklyReturns`, `quarterlyReturns`, `distribution`, `periodReturns`, `monthlyReturnsMatrix`) throw if `returns` and `dates` differ in length, drop NaN returns together with their dates, and sort by date before grouping, so unsorted input gives the same result as sorted input.
+**Dated functions** (`yearlyReturns`, `monthlyReturns`, `weeklyReturns`, `quarterlyReturns`, `distribution`, `periodReturns`, `monthlyReturnsMatrix`, `periodStats`, `trailingReturns`) throw if `returns` and `dates` differ in length, drop NaN returns together with their dates, and sort by date before grouping, so unsorted input gives the same result as sorted input. Each date falls in the period of its UTC calendar day: `new Date('2024-01-31')` is in January in every time zone.
 
 ### yearlyReturns
 
@@ -1036,6 +1156,36 @@ function monthlyReturnsMatrix(
 ```
 Matrix with months as rows, years as columns.
 
+### periodStats
+
+```typescript
+function periodStats(returns: number[], dates: Date[]): PeriodStatsResult
+
+interface PeriodStatsResult {
+  expectedMonth: number;  expectedYear: number;   // geometric mean, prod(1 + r)^(1/n) - 1
+  bestMonth: number;      worstMonth: number;
+  bestYear: number;       worstYear: number;
+  avgUpMonth: number;     avgDownMonth: number;   // mean of the rising / falling months
+  monthWinRate: number;   // rising months / months with a non-zero return
+  quarterWinRate: number; // rising quarters / all quarters
+  yearWinRate: number;    // rising years / all years
+  monthSkew: number;      // bias-corrected; NaN below 3 months or with no dispersion
+  monthKurtosis: number;  // bias-corrected excess; NaN below 4 months or with no dispersion
+}
+```
+Summarises calendar-month, quarter and year returns. Each return is compounded into the month, quarter and year of its date; partial first and last periods are kept. Statistics over no periods are 0.
+
+### trailingReturns
+
+```typescript
+function trailingReturns(
+  returns: number[],
+  dates: Date[],
+  options?: { asOf?: Date }
+): TrailingReturns  // { mtd, ytd, m3, m6, y1, y3, y5, y10 }
+```
+Compounded returns over trailing calendar windows ending on the last date `end`. Each window compounds the returns dated strictly after its base date: mtd, the last day of the previous month; ytd, December 31 of the previous year; m3 / m6, `end` minus 3 / 6 months; y1 / y3 / y5 / y10, `end` minus 1 / 3 / 5 / 10 years. Shifting clamps to the month's last day (May 31 minus 3 months is Feb 29 in a leap year; Feb 29 minus 1 year is Feb 28). `y3`, `y5` and `y10` are annualised, `(1 + r)^(1/years) - 1`, and NaN when wealth ends below zero. A fixed window (m3 to y10) is NaN when the history starts after its base date; mtd and ytd are never NaN. All are NaN with no returns. `asOf` keeps only returns dated on or before that day.
+
 ---
 
 ## Indicators
@@ -1068,7 +1218,7 @@ Standard normal PDF.
 ```typescript
 function normCdf(x: number): number
 ```
-Standard normal CDF. Uses Abramowitz & Stegun approximation (error < 1.5×10^-7).
+Standard normal CDF via Cody's rational Chebyshev erfc (absolute error ~2×10^-16, full relative accuracy in the lower tail).
 
 ### normPpf
 
@@ -1082,7 +1232,7 @@ Normal quantile function (inverse CDF). Accuracy ~4.5×10^-4.
 ```typescript
 function normPpfAccurate(p: number, mean?: number, std?: number): number
 ```
-High-accuracy normal quantile using Acklam's algorithm. Relative error ~1.15×10^-9.
+High-accuracy normal quantile: Acklam's algorithm refined by one Halley step on `normCdf` (matches scipy to ~1e-15).
 
 ---
 

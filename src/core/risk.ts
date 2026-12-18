@@ -629,3 +629,97 @@ export function averageRecoveryTime(returns: number[]): number {
   }
   return mean(recovered.map((e) => e.recoveryDuration));
 }
+
+/**
+ * Drawdown summary from {@link drawdownStats}. Durations are in periods.
+ */
+export interface DrawdownStats {
+  /** Depth of the deepest episode (<= 0), 0 when there is none. */
+  maxDd: number;
+  /** Duration of the deepest episode (the first one on a tie). */
+  maxDdDays: number;
+  /** Longest duration of any episode. */
+  longestDdDays: number;
+  /** Mean depth over all episodes, the open one included. */
+  avgDd: number;
+  /** Mean duration over all episodes, the open one included. */
+  avgDdDays: number;
+  /** Final wealth over its running peak, minus 1. */
+  currentDd: number;
+  /** Duration of the open episode, 0 when there is none. */
+  currentDdDays: number;
+  /** Number of episodes, the open one included. */
+  episodes: number;
+}
+
+/**
+ * Summarise every drawdown episode: depth, duration, averages and current state.
+ *
+ * An episode starts at a peak in wealth (starting capital 1.0 included) and ends
+ * on the first period whose wealth is strictly above that peak; returning exactly
+ * to the peak does not end it. Its duration is the number of periods after the
+ * peak and before the recovery: the recovery period is not counted, an episode
+ * still open at the end counts every period after its peak, and periods spent
+ * flat at the peak before the fall count too. Durations are periods (trading
+ * days for daily data), not calendar days. Wealth at or below zero is ruin
+ * (drawdown -1). NaN returns are dropped.
+ *
+ * @param returns - Period returns.
+ * @returns Deepest, longest, average and current drawdown with their durations,
+ *   and the episode count.
+ *
+ * @example
+ * ```ts
+ * // wealth 1.1, 0.935, 0.8415, 0.8836, 1.1486 (new high), 1.0912
+ * const s = drawdownStats([0.10, -0.15, -0.10, 0.05, 0.30, -0.05]);
+ * // s.maxDd = 0.8415 / 1.1 - 1 = -0.235, s.maxDdDays = 3,
+ * // s.currentDd = -0.05, s.currentDdDays = 1, s.episodes = 2
+ * ```
+ */
+export function drawdownStats(returns: number[]): DrawdownStats {
+  const values = validateReturns(returns, { allowEmpty: true });
+
+  let wealth = 1.0;
+  let peak = 1.0;
+  let trough = 0.0; // deepest drawdown since the current peak
+  let days = 0;
+  const depths: number[] = [];
+  const durations: number[] = [];
+  for (const r of values) {
+    wealth = Math.max(wealth * (1 + r), 0); // wealth at or below zero is ruin
+    if (wealth > peak) {
+      if (trough < 0) {
+        depths.push(trough);
+        durations.push(days);
+      }
+      peak = wealth;
+      trough = 0;
+      days = 0;
+    } else {
+      days++;
+      trough = Math.min(trough, wealth / peak - 1);
+    }
+  }
+  const currentDd = wealth / peak - 1;
+  if (trough < 0) {
+    depths.push(trough);
+    durations.push(days);
+  }
+
+  let deepest = 0; // first on a tie
+  let longest = 0;
+  for (let i = 0; i < depths.length; i++) {
+    if (depths[i] < depths[deepest]) deepest = i;
+    if (durations[i] > longest) longest = durations[i];
+  }
+  return {
+    maxDd: depths.length ? depths[deepest] : 0,
+    maxDdDays: depths.length ? durations[deepest] : 0,
+    longestDdDays: longest,
+    avgDd: mean(depths),
+    avgDdDays: mean(durations),
+    currentDd,
+    currentDdDays: currentDd < 0 ? days : 0,
+    episodes: depths.length,
+  };
+}

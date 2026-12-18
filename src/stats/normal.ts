@@ -4,34 +4,97 @@
  * Provides approximations for normal distribution functions without external dependencies.
  */
 
+// W. J. Cody (1969), "Rational Chebyshev approximations for the error function",
+// Math. Comp. 23(107): 631-637; coefficients from his CALERF routine, written as the
+// shortest decimals that parse to the same doubles.
+const ERF_A = [
+  3.1611237438705655, 113.86415415105016, 377.485237685302,
+  3209.3775891384694, 0.18577770618460315,
+];
+const ERF_B = [
+  23.601290952344122, 244.02463793444417, 1282.6165260773723,
+  2844.236833439171,
+];
+const ERF_C = [
+  0.5641884969886701, 8.883149794388377, 66.11919063714163,
+  298.6351381974001, 881.952221241769, 1712.0476126340707,
+  2051.0783778260716, 1230.3393547979972, 2.1531153547440383e-8,
+];
+const ERF_D = [
+  15.744926110709835, 117.6939508913125, 537.1811018620099,
+  1621.3895745666903, 3290.7992357334597, 4362.619090143247,
+  3439.3676741437216, 1230.3393548037495,
+];
+const ERF_P = [
+  0.30532663496123236, 0.36034489994980445, 0.12578172611122926,
+  0.016083785148742275, 0.0006587491615298378, 0.016315387137302097,
+];
+const ERF_Q = [
+  2.568520192289822, 1.8729528499234673, 0.5279051029514285,
+  0.06051834131244132, 0.0023352049762686918,
+];
+const ONE_OVER_SQRT_PI = 0.5641895835477563;
+
+/**
+ * Complementary error function, erfc(x) = 1 - erf(x).
+ *
+ * W. J. Cody's rational Chebyshev approximation (absolute error ~1e-16; relative
+ * error ~1e-15 in the tails, where 1 - erf(x) would lose all digits).
+ */
+function erfc(x: number): number {
+  const y = Math.abs(x);
+  let result: number;
+  if (y <= 0.46875) {
+    const ysq = y > 1.11e-16 ? y * y : 0;
+    let num = ERF_A[4] * ysq;
+    let den = ysq;
+    for (let i = 0; i < 3; i++) {
+      num = (num + ERF_A[i]) * ysq;
+      den = (den + ERF_B[i]) * ysq;
+    }
+    return 1 - (x * (num + ERF_A[3])) / (den + ERF_B[3]);
+  }
+  if (y <= 4) {
+    let num = ERF_C[8] * y;
+    let den = y;
+    for (let i = 0; i < 7; i++) {
+      num = (num + ERF_C[i]) * y;
+      den = (den + ERF_D[i]) * y;
+    }
+    result = (num + ERF_C[7]) / (den + ERF_D[7]);
+  } else if (y >= 26.543) {
+    result = 0; // below the smallest double
+  } else {
+    const ysq = 1 / (y * y);
+    let num = ERF_P[5] * ysq;
+    let den = ysq;
+    for (let i = 0; i < 4; i++) {
+      num = (num + ERF_P[i]) * ysq;
+      den = (den + ERF_Q[i]) * ysq;
+    }
+    result = (ONE_OVER_SQRT_PI - (ysq * (num + ERF_P[4])) / (den + ERF_Q[4])) / y;
+  }
+  if (result !== 0) {
+    // exp(-y^2) split as exp(-r^2) * exp(-(y - r)(y + r)), r = y rounded down to 1/16,
+    // so the large exponent is computed without cancellation.
+    const r = Math.floor(y * 16) / 16;
+    result *= Math.exp(-r * r) * Math.exp(-(y - r) * (y + r));
+  }
+  return x < 0 ? 2 - result : result;
+}
+
 /**
  * Standard normal cumulative distribution function (CDF).
  *
- * Uses Abramowitz and Stegun approximation (equation 7.1.26).
- * Maximum error: 1.5×10^-7
+ * Computed as erfc(-x / sqrt(2)) / 2 with W. J. Cody's rational Chebyshev erfc.
+ * Absolute error below 1e-15 (checked against scipy on [-10, 10]); the lower tail
+ * keeps its relative precision.
  *
  * @param x - Value to evaluate.
  * @returns P(Z <= x) for standard normal Z.
  */
 export function normCdf(x: number): number {
-  // Constants for the approximation
-  const a1 = 0.254829592;
-  const a2 = -0.284496736;
-  const a3 = 1.421413741;
-  const a4 = -1.453152027;
-  const a5 = 1.061405429;
-  const p = 0.3275911;
-
-  // Save the sign of x
-  const sign = x < 0 ? -1 : 1;
-  x = Math.abs(x) / Math.SQRT2;
-
-  // A&S formula 7.1.26
-  const t = 1.0 / (1.0 + p * x);
-  const y =
-    1.0 - ((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t * Math.exp(-x * x);
-
-  return 0.5 * (1.0 + sign * y);
+  return 0.5 * erfc(-x / Math.SQRT2);
 }
 
 /**
@@ -83,8 +146,8 @@ export function normPpf(p: number, mean: number = 0, std: number = 1): number {
 /**
  * Higher accuracy normal quantile function using Acklam's algorithm.
  *
- * This provides better accuracy than the basic approximation.
- * Relative error: approximately 1.15×10^-9
+ * Acklam's rational approximation (relative error ~1.15×10^-9) refined by one
+ * Halley step on {@link normCdf}, which brings it to near machine precision.
  *
  * @param p - Probability value (0 < p < 1).
  * @param mean - Mean of the distribution. Default: 0.
@@ -150,6 +213,12 @@ export function normPpfAccurate(
       -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
       ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
   }
+
+  // One Halley step. Above the median the residual uses the upper tail,
+  // Phi(z) - p = (1 - p) - Phi(-z), so it keeps its digits near p = 1.
+  const e = p < 0.5 ? normCdf(z) - p : 1 - p - normCdf(-z);
+  const u = e * Math.sqrt(2 * Math.PI) * Math.exp((z * z) / 2);
+  z = z - u / (1 + (z * u) / 2);
 
   return mean + z * std;
 }

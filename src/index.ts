@@ -82,7 +82,7 @@ export {
 } from "./core/returns";
 
 // Risk metrics
-export type { DrawdownEpisode } from "./core/risk";
+export type { DrawdownEpisode, DrawdownStats } from "./core/risk";
 
 export {
   volatility,
@@ -99,6 +99,7 @@ export {
   drawdownDetails,
   maxDrawdownDuration,
   averageRecoveryTime,
+  drawdownStats,
 } from "./core/risk";
 
 // Performance metrics
@@ -120,6 +121,27 @@ export {
   treynorRatio,
   benchmarkCorrelation,
 } from "./core/performance";
+
+// Trading metrics
+export {
+  autocorrPenalty,
+  smartSharpe,
+  smartSortino,
+  adjustedSortino,
+  riskOfRuin,
+  cpcIndex,
+  serenityIndex,
+  exposure,
+} from "./core/trades";
+
+// Sharpe robustness (Bailey & López de Prado)
+export {
+  probabilisticSharpeRatio,
+  deflatedSharpeRatio,
+  minimumTrackRecordLength,
+  expectedMaxSharpe,
+  deflatedSharpeHaircut,
+} from "./core/robustness";
 
 // Correlation metrics
 export {
@@ -158,6 +180,8 @@ export type {
   DistributionResult,
   MonthlyReturnsMatrix,
   PeriodReturn,
+  PeriodStatsResult,
+  TrailingReturns,
 } from "./core/timeseries";
 
 export {
@@ -173,6 +197,8 @@ export {
   distribution,
   periodReturns,
   monthlyReturnsMatrix,
+  periodStats,
+  trailingReturns,
 } from "./core/timeseries";
 
 // Stats

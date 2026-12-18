@@ -302,13 +302,134 @@ def generate_holdings(output_dir: Path) -> None:
         json.dump(expected, f, indent=2)
 
 
+def generate_parity(output_dir: Path) -> None:
+    """Write expected/normal.json and expected/parity.json (reads inputs.json).
+
+    normal.json: scipy's normal CDF on a 2001-point grid over [-10, 10] and its PPF on
+    probabilities from 1e-300 to 1 - 1e-15.
+    parity.json: smart ratios, Serenity, CPC, risk of ruin, exposure (nanuquant
+    advanced/trades.py), PSR and MinTRL (institutional/robustness.py), and the expected
+    maximum Sharpe ratio of Bailey & Lopez de Prado computed here with scipy:
+    E[max SR] = s * ((1 - g) * ppf(1 - 1/N) + g * ppf(1 - 1/(N e))), g = Euler-Mascheroni.
+    """
+    from scipy.stats import norm
+    from nanuquant.advanced import trades
+    from nanuquant.institutional import robustness
+    from nanuquant.core.risk import to_drawdown_series, ulcer_index
+
+    x = np.linspace(-10, 10, 2001)
+    p = [1e-300, 1e-100, 1e-20, 1e-12, 1e-9, 1e-6, 1e-4, 1e-3, 0.01, 0.02, 0.02425, 0.025,
+         0.05, 0.1, 0.2, 0.3, 0.4, 0.45, 0.5, 0.55, 0.6, 0.7, 0.8, 0.9, 0.95, 0.975, 0.97575,
+         0.98, 0.99, 0.999, 1 - 1e-4, 1 - 1e-6, 1 - 1e-9, 1 - 1e-12, 1 - 1e-15]
+    with open(output_dir / "normal.json", "w") as f:
+        json.dump({"cdfX": x.tolist(), "cdf": norm.cdf(x).tolist(),
+                   "ppfP": p, "ppf": norm.ppf(p).tolist()}, f, indent=2)
+
+    rets = json.loads((output_dir.parent / "inputs.json").read_text())["returns"]
+    r = pl.Series(rets)
+    # Shifted up so the Sharpe ratio is positive and MinTRL is finite.
+    drift = pl.Series([v + 0.001 for v in rets])
+    short = r[:20]
+    flat = pl.Series([0.01, 0.0, -0.02, 0.0, 0.03, 0.0, 0.0, -0.01])
+
+    def emp_serenity(s: pl.Series) -> float:
+        # Empirical variant: CVaR = mean of the floor(0.05 m) + 1 lowest values of the
+        # drawdown series with a leading 0 for inception (m = its length).
+        dd = np.sort(np.concatenate([[0.0], to_drawdown_series(s).to_numpy()]))
+        k = len(dd) // 20 + 1
+        pitfall = -dd[:k].mean() / s.std()
+        return float(s.sum() / (ulcer_index(s) * pitfall))
+
+    gamma = 0.5772156649015329
+
+    def e_max(n: int, s: float) -> float:
+        if n == 1:
+            return 0.0
+        return float(s * ((1 - gamma) * norm.ppf(1 - 1 / n) + gamma * norm.ppf(1 - 1 / (n * np.e))))
+
+    psr = robustness.probabilistic_sharpe_ratio
+    mintrl = robustness.minimum_track_record_length
+    sharpe_drift = performance.sharpe(drift, periods_per_year=252)
+    trials = [(1, 1.0), (2, 1.0), (10, 0.5), (100, 1.0), (1000, 0.5), (1000, 2.0)]
+
+    parity = {
+        "smartSharpe": trades.smart_sharpe(r),
+        "smartSharpeRf": trades.smart_sharpe(r, risk_free_rate=0.02),
+        "smartSharpe52": trades.smart_sharpe(r, periods_per_year=52),
+        "smartSortino": trades.smart_sortino(r),
+        "smartSortinoRf": trades.smart_sortino(r, risk_free_rate=0.02),
+        "adjustedSortino": trades.adjusted_sortino(r),
+        "autocorrPenalty": trades._autocorr_penalty(r),
+        "autocorrPenaltyShort": trades._autocorr_penalty(short),
+        "riskOfRuin": trades.risk_of_ruin(r),
+        "riskOfRuinShort": trades.risk_of_ruin(short),
+        "cpcIndex": trades.cpc_index(r),
+        "cpcIndexShort": trades.cpc_index(short),
+        "serenityIndex": trades.serenity_index(r),
+        "serenityIndexDrift": trades.serenity_index(drift),
+        "serenityIndexEmpirical": emp_serenity(r),
+        "serenityIndexEmpiricalDrift": emp_serenity(drift),
+        "exposure": trades.exposure(r),
+        "exposureFlat": trades.exposure(flat),
+        "psr": psr(r).psr,
+        "psrDrift": psr(drift).psr,
+        "psrDriftBench": psr(drift, benchmark_sr=0.5).psr,
+        "psrDrift52": psr(drift, benchmark_sr=0.5, periods_per_year=52).psr,
+        "minTrl": mintrl(drift),
+        "minTrl99Bench": mintrl(drift, target_sr=0.5, confidence=0.99),
+        "minTrlYears": mintrl(drift) / 252,
+        "sharpeDrift": sharpe_drift,
+        "expectedMaxSharpe": [{"nTrials": n, "sharpeStd": s, "expected": e_max(n, s)} for n, s in trials],
+        "deflatedSharpe": [
+            {"nTrials": n, "sharpeStd": s, "expected": psr(drift, benchmark_sr=e_max(n, s)).psr}
+            for n, s in trials
+        ],
+        "deflatedSharpeHaircut": [
+            {"nTrials": n, "sharpeStd": s, "expected": sharpe_drift - e_max(n, s)} for n, s in trials
+        ],
+    }
+    parity.update(generate_period_parity(output_dir))
+    with open(output_dir / "parity.json", "w") as f:
+        json.dump(to_json_safe(parity), f, indent=2)
+    print(f"  - expected/normal.json, expected/parity.json ({len(parity)} metrics)")
+
+
+def generate_period_parity(output_dir: Path) -> dict:
+    """drawdown_stats, period_stats, trailing_returns and the quarter / ISO-week tables.
+
+    On the fixture returns with their dates; "short" is the first 152 days
+    (2020-01-01 to 2020-05-31): shorter than the 6-month and longer windows, and its
+    3-month base is clamped from Feb 31 to Feb 29.
+    """
+    import nanuquant as nq
+
+    inputs = json.loads((output_dir.parent / "inputs.json").read_text())
+    r = pl.Series(inputs["returns"])
+    d = pl.Series([date.fromisoformat(s) for s in inputs["dates"]])
+    short_r, short_d = r[:152], d[:152]
+    return {
+        "drawdownStats": nq.drawdown_stats(r),
+        "drawdownStatsShort": nq.drawdown_stats(short_r),
+        "periodStats": nq.period_stats(r, d),
+        "periodStatsShort": nq.period_stats(short_r, short_d),
+        "trailingReturns": nq.trailing_returns(r, d),
+        "trailingReturnsShort": nq.trailing_returns(short_r, short_d),
+        "trailingReturnsAsOf": nq.trailing_returns(r, d, as_of=date(2021, 6, 15)),
+        "quarterlyReturns": nq.quarterly_returns(r, dates=d).rows(),
+        "weeklyReturns": nq.weekly_returns(r, dates=d).rows(),
+    }
+
+
 if __name__ == "__main__":
     expected_dir = Path(__file__).parent / "expected"
     if "--indicators-only" in sys.argv:
         generate_indicators(expected_dir)
     elif "--holdings-only" in sys.argv:
         generate_holdings(expected_dir)
+    elif "--parity-only" in sys.argv:
+        generate_parity(expected_dir)
     else:
         main()
         generate_indicators(expected_dir)
         generate_holdings(expected_dir)
+        generate_parity(expected_dir)
