@@ -54,6 +54,7 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Plateau Sweep**: Parameter grid search for robustness scoring
 - **Trust Haircut**: Live vs backtest deviation scoring
 - **Correlation Reducer**: Pairwise correlation penalties
+- **Current-holdings risk**: `holdingsReturns` (historical simulation of today's weights), `marginalContributionToRisk` (Euler risk decomposition)
 
 ### Transfer-Adjusted Returns
 - **TWR**: Time-Weighted Return (geometric linking across periods)
@@ -140,6 +141,26 @@ const backtest = runRebalanceBacktest({
   transactionCostBps: 10,
 });
 ```
+
+### Risk of Current Holdings
+
+Metrics on a strategy's own returns describe what it held in the past. To measure what it holds now, simulate today's weights over the assets' history and pass the result to any return-based metric:
+
+```ts
+import { holdingsReturns, marginalContributionToRisk, historicalVar, cvar } from 'nanuquant-ts';
+
+// assetReturns[i] = asset i's last N daily returns (NaN where missing)
+// weights[i] = position value / NAV; signed, not renormalised, the rest is cash
+const book = holdingsReturns(assetReturns, weights);
+
+historicalVar(book, { confidence: 0.99 });       // 1-day 99% VaR of the current book
+historicalVar(book, { confidence: 0.99 }) * nav; // ...in currency
+cvar(book);                                      // any return metric works the same way
+
+marginalContributionToRisk(assetReturns, weights).pcr; // share of risk per position
+```
+
+Weights are held constant, which is exact for a one-period horizon. Periods where a held asset is missing are dropped; zero-weight assets never drop a period. Linear positions only (options need a delta).
 
 ### Transfer-Adjusted Returns
 

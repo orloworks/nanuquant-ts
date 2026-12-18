@@ -270,9 +270,45 @@ def generate_indicators(output_dir: Path) -> None:
     print(f"  - expected/indicators.json ({len(cases)} cases)")
 
 
+def generate_holdings(output_dir: Path) -> None:
+    """Write expected/holdings.json from nanuquant.institutional (reads inputs.json).
+
+    Assets: A = returns, B = benchmark, C = returns rolled by 7 with rows 500-509 missing
+    (held: those rows drop), D = benchmark with its first 100 values missing (weight 0:
+    no row drops). tests/portfolio/holdings.test.ts rebuilds the same matrix.
+    """
+    from nanuquant.institutional import holdings_returns, marginal_contribution_to_risk
+
+    inputs = json.loads((output_dir.parent / "inputs.json").read_text())
+    a = np.asarray(inputs["returns"])
+    b = np.asarray(inputs["benchmark"])
+    d = b.copy()
+    d[:100] = np.nan
+    c = np.roll(a, 7)
+    c[500:510] = np.nan
+    matrix = pl.DataFrame({"A": a, "B": b, "C": c, "D": d})
+    weights = [0.6, -0.2, 0.5, 0.0]
+    mcr = marginal_contribution_to_risk(matrix, [0.5, 0.2, 0.2, 0.1])
+
+    expected = {
+        "weights": weights,
+        "holdingsReturns": to_json_safe(holdings_returns(matrix, weights)),
+        "mcrWeights": [0.5, 0.2, 0.2, 0.1],
+        "mcr": mcr.mcr,
+        "pcr": mcr.pcr,
+        "totalRisk": mcr.total_risk,
+    }
+    with open(output_dir / "holdings.json", "w") as f:
+        json.dump(expected, f, indent=2)
+
+
 if __name__ == "__main__":
+    expected_dir = Path(__file__).parent / "expected"
     if "--indicators-only" in sys.argv:
-        generate_indicators(Path(__file__).parent / "expected")
+        generate_indicators(expected_dir)
+    elif "--holdings-only" in sys.argv:
+        generate_holdings(expected_dir)
     else:
         main()
-        generate_indicators(Path(__file__).parent / "expected")
+        generate_indicators(expected_dir)
+        generate_holdings(expected_dir)

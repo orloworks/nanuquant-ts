@@ -202,6 +202,9 @@ export {
   inverseVolatility,
   riskParity,
   hrp,
+  // Current-holdings risk
+  holdingsReturns,
+  marginalContributionToRisk,
   // Trust haircut (standalone analysis)
   TRUST_BAND_PRESETS,
   interpolateBands,
@@ -224,6 +227,7 @@ export {
 
 export type {
   CovarianceResult,
+  MCRResult,
   TrustBand,
   TrustHaircutResult,
   TrustBandPreset,

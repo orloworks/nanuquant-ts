@@ -21,6 +21,10 @@ export { sampleCovMatrix, shrinkCovMatrix, ewmaCovMatrix } from "./covariance";
 // Allocation methods
 export { equalWeight, inverseVolatility, riskParity, hrp } from "./allocation";
 
+// Current-holdings risk
+export type { MCRResult } from "./holdings";
+export { holdingsReturns, marginalContributionToRisk } from "./holdings";
+
 // Trust haircut (standalone analysis — not used by pipeline)
 export type {
   TrustBand,
