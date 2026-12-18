@@ -29,6 +29,8 @@ volatility(returns);   // Annualized volatility
 
 All returns are decimal fractions: `0.01` = 1%.
 
+> **2.0.0** brings results in line with Python NanuQuant's correctness fixes: drawdowns from starting capital, rolling metrics defaulting to 252 periods with positional NaN, zero-excluding `winRate`/`avgReturn`, the QuantStats Kelly formula, and pairwise alignment for benchmark metrics. It also adds price indicators. See [CHANGELOG.md](CHANGELOG.md) for the full list of breaking changes.
+
 ## Features
 
 ### Core Metrics
@@ -39,6 +41,7 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`
 - **Rolling**: `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks`
 - **Timeseries**: `cumulativeReturns`, `yearlyReturns`, `monthlyReturns`, `histogram`, `periodReturns`
+- **Indicators** (on prices): `currentPrice`, `sma`, `ema`, `rsi`, `cumulativeReturn`, `windowMaxDrawdown`, `currentDrawdown`, `stdDevReturn`, `movingAverageReturn`
 
 ### Portfolio Optimization
 - **Allocation**: Equal weight, inverse volatility, risk parity, Hierarchical Risk Parity (HRP)
@@ -75,6 +78,19 @@ cornishFisherVar(returns);                    // Skew/kurtosis adjusted VaR
 
 const episodes = drawdownDetails(returns);    // Individual drawdown episodes
 maxDrawdownDuration(returns);                 // Duration of worst drawdown
+```
+
+### Indicators (on prices)
+
+```ts
+import { sma, ema, rsi, currentDrawdown } from 'nanuquant-ts';
+
+const prices = [100, 101, 99, 102, 104, 103, 105];
+
+sma(prices, 3);          // NaN for the first 2 values, then 3-period averages
+ema(prices, 3);          // Exponential moving average
+rsi(prices, 3);          // Wilder RSI, 0 to 100
+currentDrawdown(prices); // How far below the running high, as a positive fraction
 ```
 
 ### Portfolio Optimization
@@ -166,7 +182,7 @@ resetConfig(); // Back to defaults
 
 - **Zero dependencies** -- Pure TypeScript, no external packages
 - **Decimal fractions** -- All returns as decimals (0.01 = 1%), never percentages
-- **Validation first** -- All functions validate inputs, drop NaN by default
+- **Validation first** -- All functions validate inputs; point metrics drop NaN, series outputs (rolling, drawdown, cumulative) keep it in place
 - **Config-driven** -- Global defaults with per-call overrides
 - **Python parity** -- Matches [nanuquant](https://github.com/orloworks/nanuquant) Python output within tight tolerance
 - **Stack-safe** -- Iterative algorithms avoid V8 call stack limits on large arrays

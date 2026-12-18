@@ -342,9 +342,9 @@ describe("distribution branch coverage", () => {
   });
 
   // geometricMean: product <= 0 branch
-  it("geometricMean returns 0 when product is negative", () => {
+  it("geometricMean returns NaN when wealth ends below zero", () => {
     // Returns that compound to negative (e.g., -200%)
-    expect(geometricMean([-2, 0.5])).toBe(0);
+    expect(geometricMean([-2, 0.5])).toBeNaN();
   });
 
   // outlierWinRatio: no wins branch
@@ -420,18 +420,18 @@ describe("risk branch coverage", () => {
 import { rollingBeta, rollingGreeks } from "../src/core/rolling";
 
 describe("rolling branch coverage", () => {
-  it("rollingBeta returns empty for insufficient data", () => {
+  it("rollingBeta returns all-NaN of input length for insufficient data", () => {
     expect(
       rollingBeta([0.01, 0.02], [0.01, 0.02], { rollingPeriod: 126 }),
-    ).toEqual([]);
+    ).toEqual([NaN, NaN]);
   });
 
-  it("rollingGreeks returns empty for insufficient data", () => {
+  it("rollingGreeks returns all-NaN of input length for insufficient data", () => {
     const result = rollingGreeks([0.01, 0.02], [0.01, 0.02], {
       rollingPeriod: 126,
     });
-    expect(result.alpha).toEqual([]);
-    expect(result.beta).toEqual([]);
+    expect(result.alpha).toEqual([NaN, NaN]);
+    expect(result.beta).toEqual([NaN, NaN]);
   });
 
   it("rollingGreeks handles zero benchmark variance (NaN)", () => {

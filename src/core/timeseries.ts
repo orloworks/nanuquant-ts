@@ -5,8 +5,27 @@
  * designed for visualization and multi-period analysis.
  */
 
-import { compoundReturns as utilCompoundReturns, sum, mean, std, quantile, min as iterMin, max as iterMax } from './utils';
+import { sum, mean, std, quantile, min as iterMin, max as iterMax } from './utils';
 import { validateReturns } from './validation';
+
+/**
+ * Drop missing (NaN) returns together with their dates and order the rest
+ * chronologically, so period tables come out in date order.
+ *
+ * @throws Error if returns and dates have different lengths.
+ */
+function alignDates(returns: number[], dates: Date[]): [number[], Date[]] {
+  if (returns.length !== dates.length) {
+    throw new Error('Returns and dates must have the same length');
+  }
+  validateReturns(returns, { allowEmpty: true, dropNaN: false });
+  const idx: number[] = [];
+  for (let i = 0; i < returns.length; i++) {
+    if (!Number.isNaN(returns[i])) idx.push(i);
+  }
+  idx.sort((a, b) => dates[a].getTime() - dates[b].getTime()); // stable
+  return [idx.map((i) => returns[i]), idx.map((i) => dates[i])];
+}
 
 /**
  * Histogram result type.
@@ -77,14 +96,20 @@ export interface PeriodReturn {
  * ```
  */
 export function cumulativeReturns(returns: number[]): number[] {
-  const validated = validateReturns(returns, { allowEmpty: true });
+  validateReturns(returns, { allowEmpty: true, dropNaN: false });
 
-  if (validated.length === 0) {
-    return [];
+  // Same length as the input: a missing return is NaN and compounding carries on past it.
+  const result: number[] = [];
+  let wealth = 1;
+  for (const r of returns) {
+    if (Number.isNaN(r)) {
+      result.push(NaN);
+    } else {
+      wealth *= 1 + r;
+      result.push(wealth - 1);
+    }
   }
-
-  // Use the utility function that properly calculates compound returns
-  return utilCompoundReturns(validated);
+  return result;
 }
 
 /**
@@ -335,7 +360,9 @@ export function yearlyReturns(
   dates: Date[],
   options: { compounded?: boolean } = {}
 ): Map<string, number> {
-  const validated = validateReturns(returns, { allowEmpty: true });
+  const aligned = alignDates(returns, dates);
+  const validated = aligned[0];
+  dates = aligned[1];
   const { compounded = true } = options;
 
   if (validated.length === 0 || dates.length === 0) {
@@ -371,7 +398,9 @@ export function monthlyReturns(
   dates: Date[],
   options: { compounded?: boolean } = {}
 ): Map<string, number> {
-  const validated = validateReturns(returns, { allowEmpty: true });
+  const aligned = alignDates(returns, dates);
+  const validated = aligned[0];
+  dates = aligned[1];
   const { compounded = true } = options;
 
   if (validated.length === 0 || dates.length === 0) {
@@ -390,18 +419,18 @@ export function monthlyReturns(
   );
 }
 
-/**
- * Get ISO week number from date.
- *
- * @param date - Date to get week number from.
- * @returns ISO week number (1-53).
- */
-function getISOWeek(date: Date): number {
+/** ISO [year, week]: Dec 29-31 can belong to week 1 of the next ISO year. */
+function isoWeekParts(date: Date): [number, number] {
   const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
   const dayNum = d.getUTCDay() || 7;
   d.setUTCDate(d.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  return Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return [d.getUTCFullYear(), Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7)];
+}
+
+/** "isoYear-isoWeek" grouping key. */
+function isoWeekKey(date: Date): string {
+  return isoWeekParts(date).join('-');
 }
 
 /**
@@ -426,7 +455,9 @@ export function weeklyReturns(
   dates: Date[],
   options: { compounded?: boolean } = {}
 ): Map<string, number> {
-  const validated = validateReturns(returns, { allowEmpty: true });
+  const aligned = alignDates(returns, dates);
+  const validated = aligned[0];
+  dates = aligned[1];
   const { compounded = true } = options;
 
   if (validated.length === 0 || dates.length === 0) {
@@ -440,7 +471,7 @@ export function weeklyReturns(
   return groupReturns(
     validated,
     dates,
-    (d) => `${d.getFullYear()}-${getISOWeek(d)}`,
+    isoWeekKey,
     compounded
   );
 }
@@ -467,7 +498,9 @@ export function quarterlyReturns(
   dates: Date[],
   options: { compounded?: boolean } = {}
 ): Map<string, number> {
-  const validated = validateReturns(returns, { allowEmpty: true });
+  const aligned = alignDates(returns, dates);
+  const validated = aligned[0];
+  dates = aligned[1];
   const { compounded = true } = options;
 
   if (validated.length === 0 || dates.length === 0) {
@@ -508,7 +541,9 @@ export function distribution(
   dates: Date[],
   options: { compounded?: boolean } = {}
 ): DistributionResult {
-  const validated = validateReturns(returns, { allowEmpty: true });
+  const aligned = alignDates(returns, dates);
+  const validated = aligned[0];
+  dates = aligned[1];
   const { compounded = true } = options;
 
   if (validated.length === 0) {
@@ -566,7 +601,9 @@ export function periodReturns(
   dates: Date[],
   options: { referenceDate?: Date; compounded?: boolean } = {}
 ): { YTD: number; MTD: number; WTD: number; QTD: number } {
-  const validated = validateReturns(returns, { allowEmpty: true });
+  const aligned = alignDates(returns, dates);
+  const validated = aligned[0];
+  dates = aligned[1];
   const { compounded = true } = options;
 
   if (validated.length === 0 || dates.length === 0) {
@@ -581,7 +618,7 @@ export function periodReturns(
   const refYear = referenceDate.getFullYear();
   const refMonth = referenceDate.getMonth();
   const refQuarter = Math.floor(refMonth / 3);
-  const refWeek = getISOWeek(referenceDate);
+  const refWeek = isoWeekKey(referenceDate);
 
   // Filter returns for each period
   const ytdReturns: number[] = [];
@@ -604,7 +641,7 @@ export function periodReturns(
     }
 
     // WTD: same ISO week
-    if (d.getFullYear() === refYear && getISOWeek(d) === refWeek) {
+    if (isoWeekKey(d) === refWeek) {
       wtdReturns.push(validated[i]);
     }
 
@@ -652,7 +689,9 @@ export function monthlyReturnsMatrix(
   dates: Date[],
   options: { compounded?: boolean } = {}
 ): MonthlyReturnsMatrix {
-  const validated = validateReturns(returns, { allowEmpty: true });
+  const aligned = alignDates(returns, dates);
+  const validated = aligned[0];
+  dates = aligned[1];
   const { compounded = true } = options;
 
   if (validated.length === 0 || dates.length === 0) {

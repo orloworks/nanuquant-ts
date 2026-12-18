@@ -3,13 +3,35 @@
  *
  * This module provides rolling (window-based) metrics.
  *
- * Note: Rolling metrics default to 365 periods per year to match QuantStats.
- * To use trading days, pass `periodsPerYear: 252` explicitly.
+ * Rolling metrics annualize with `periodsPerYear` from the global config (252 by
+ * default), like the core metrics, so a rolling Sharpe ratio and the full-sample
+ * one are on the same scale. Pass `periodsPerYear: 365` to reproduce QuantStats.
+ *
+ * Missing values keep their position: any window containing a NaN return is NaN,
+ * and the output always has the input's length.
  */
 
 import { RollingGreeks } from '../types';
+import { getConfig } from '../config';
 import { getAnnualizationFactor, mean, std, sum } from './utils';
 import { validateReturns, validateBenchmarkMatch } from './validation';
+
+/**
+ * NaN both series wherever either is missing, keeping every position.
+ */
+function maskPair(returns: number[], benchmark: number[]): [number[], number[]] {
+  validateBenchmarkMatch(returns, benchmark);
+  validateReturns(returns, { allowEmpty: true, dropNaN: false });
+  validateReturns(benchmark, { allowEmpty: true, dropNaN: false });
+  const r: number[] = [];
+  const b: number[] = [];
+  for (let i = 0; i < returns.length; i++) {
+    const missing = Number.isNaN(returns[i]) || Number.isNaN(benchmark[i]);
+    r.push(missing ? NaN : returns[i]);
+    b.push(missing ? NaN : benchmark[i]);
+  }
+  return [r, b];
+}
 
 /**
  * Calculate rolling standard deviation.
@@ -72,7 +94,7 @@ function rollingSum(arr: number[], windowSize: number): number[] {
  * @param returns - Period returns.
  * @param options - Optional parameters.
  * @param options.rollingPeriod - Window size. Default: 126 (6 months).
- * @param options.periodsPerYear - Periods per year for annualization. Default: 365.
+ * @param options.periodsPerYear - Periods per year for annualization. Default: global config (252).
  * @param options.annualize - Whether to annualize. Default: true.
  * @returns Array of rolling volatilities.
  *
@@ -90,15 +112,15 @@ export function rollingVolatility(
     annualize?: boolean;
   } = {}
 ): number[] {
-  const validated = validateReturns(returns, { allowEmpty: true });
+  const validated = validateReturns(returns, { allowEmpty: true, dropNaN: false });
   const {
     rollingPeriod = 126,
-    periodsPerYear = 365,
+    periodsPerYear = getConfig().periodsPerYear,
     annualize = true,
   } = options;
 
   if (validated.length < rollingPeriod) {
-    return [];
+    return new Array(validated.length).fill(NaN);
   }
 
   const annFactor = getAnnualizationFactor(periodsPerYear);
@@ -118,7 +140,7 @@ export function rollingVolatility(
  * @param options - Optional parameters.
  * @param options.riskFreeRate - Annualized risk-free rate. Default: 0.
  * @param options.rollingPeriod - Window size. Default: 126.
- * @param options.periodsPerYear - Periods per year for annualization. Default: 365.
+ * @param options.periodsPerYear - Periods per year for annualization. Default: global config (252).
  * @param options.annualize - Whether to annualize. Default: true.
  * @returns Array of rolling Sharpe ratios.
  *
@@ -137,16 +159,16 @@ export function rollingSharpe(
     annualize?: boolean;
   } = {}
 ): number[] {
-  const validated = validateReturns(returns, { allowEmpty: true });
+  const validated = validateReturns(returns, { allowEmpty: true, dropNaN: false });
   const {
     riskFreeRate = 0.0,
     rollingPeriod = 126,
-    periodsPerYear = 365,
+    periodsPerYear = getConfig().periodsPerYear,
     annualize = true,
   } = options;
 
   if (validated.length < rollingPeriod) {
-    return [];
+    return new Array(validated.length).fill(NaN);
   }
 
   const annFactor = getAnnualizationFactor(periodsPerYear);
@@ -185,7 +207,7 @@ export function rollingSharpe(
  * @param options - Optional parameters.
  * @param options.riskFreeRate - Annualized risk-free rate. Default: 0.
  * @param options.rollingPeriod - Window size. Default: 126.
- * @param options.periodsPerYear - Periods per year for annualization. Default: 365.
+ * @param options.periodsPerYear - Periods per year for annualization. Default: global config (252).
  * @param options.annualize - Whether to annualize. Default: true.
  * @returns Array of rolling Sortino ratios.
  *
@@ -204,16 +226,16 @@ export function rollingSortino(
     annualize?: boolean;
   } = {}
 ): number[] {
-  const validated = validateReturns(returns, { allowEmpty: true });
+  const validated = validateReturns(returns, { allowEmpty: true, dropNaN: false });
   const {
     riskFreeRate = 0.0,
     rollingPeriod = 126,
-    periodsPerYear = 365,
+    periodsPerYear = getConfig().periodsPerYear,
     annualize = true,
   } = options;
 
   if (validated.length < rollingPeriod) {
-    return [];
+    return new Array(validated.length).fill(NaN);
   }
 
   const annFactor = getAnnualizationFactor(periodsPerYear);
@@ -228,7 +250,7 @@ export function rollingSortino(
   const rollMean = rollingMean(adjusted, rollingPeriod);
 
   // For downside deviation: square negative values, sum in window, divide by n, sqrt
-  const negativeSquared = adjusted.map((r) => (r < 0 ? r * r : 0));
+  const negativeSquared = adjusted.map((r) => (Number.isNaN(r) || r < 0 ? r * r : 0));
   const rollNegSqSum = rollingSum(negativeSquared, rollingPeriod);
 
   const result: number[] = [];
@@ -271,14 +293,12 @@ export function rollingBeta(
   benchmark: number[],
   options: { rollingPeriod?: number } = {}
 ): number[] {
-  const validatedReturns = validateReturns(returns, { allowEmpty: true });
-  const validatedBenchmark = validateReturns(benchmark, { allowEmpty: true });
-  validateBenchmarkMatch(validatedReturns, validatedBenchmark);
+  const [validatedReturns, validatedBenchmark] = maskPair(returns, benchmark);
 
   const { rollingPeriod = 126 } = options;
 
   if (validatedReturns.length < rollingPeriod) {
-    return [];
+    return new Array(validatedReturns.length).fill(NaN);
   }
 
   // Product of returns and benchmark
@@ -326,7 +346,7 @@ export function rollingBeta(
  * @param benchmark - Benchmark period returns.
  * @param options - Optional parameters.
  * @param options.rollingPeriod - Window size. Default: 126.
- * @param options.periodsPerYear - Periods per year for alpha annualization. Default: 365.
+ * @param options.periodsPerYear - Periods per year for alpha annualization. Default: global config (252).
  * @returns Object with alpha and beta arrays.
  *
  * @example
@@ -341,14 +361,13 @@ export function rollingGreeks(
   benchmark: number[],
   options: { rollingPeriod?: number; periodsPerYear?: number } = {}
 ): RollingGreeks {
-  const validatedReturns = validateReturns(returns, { allowEmpty: true });
-  const validatedBenchmark = validateReturns(benchmark, { allowEmpty: true });
-  validateBenchmarkMatch(validatedReturns, validatedBenchmark);
+  const [validatedReturns, validatedBenchmark] = maskPair(returns, benchmark);
 
-  const { rollingPeriod = 126, periodsPerYear = 365 } = options;
+  const { rollingPeriod = 126, periodsPerYear = getConfig().periodsPerYear } = options;
 
   if (validatedReturns.length < rollingPeriod) {
-    return { alpha: [], beta: [] };
+    const empty = new Array(validatedReturns.length).fill(NaN);
+    return { alpha: empty, beta: [...empty] };
   }
 
   const annFactor = getAnnualizationFactor(periodsPerYear);

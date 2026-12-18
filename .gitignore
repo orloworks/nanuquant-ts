@@ -16,3 +16,4 @@ bun.lock
 
 # Claude Code
 CLAUDE.md
+coverage/

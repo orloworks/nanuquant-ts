@@ -1,6 +1,6 @@
 {
   "name": "nanuquant-ts",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Zero-dependency TypeScript library for quantitative finance metrics, portfolio optimization, and risk analysis",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
@@ -16,7 +16,8 @@
     "dist",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "API.md"
   ],
   "scripts": {
     "build": "tsup src/index.ts --format cjs,esm --dts --clean",
@@ -26,6 +27,7 @@
     "lint": "eslint src tests",
     "lint:fix": "eslint src tests --fix",
     "typecheck": "tsc --noEmit",
+    "ci": "npm run typecheck && npm run lint && npm run test:coverage && npm run build",
     "generate-fixtures": "python tests/fixtures/generate-fixtures.py",
     "validate-python": "VALIDATE_PYTHON=true vitest run",
     "prepublishOnly": "npm run build && npm run test"

@@ -247,3 +247,16 @@ export type { TwrEntry } from "./returns/twr";
 export type { MwrCashFlow, MwrOptions } from "./returns/mwr";
 export { twr } from "./returns/twr";
 export { mwr } from "./returns/mwr";
+
+// Technical indicators on price series
+export {
+  currentPrice,
+  sma,
+  ema,
+  rsi,
+  cumulativeReturn,
+  windowMaxDrawdown,
+  currentDrawdown,
+  stdDevReturn,
+  movingAverageReturn,
+} from "./indicators";

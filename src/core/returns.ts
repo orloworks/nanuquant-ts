@@ -87,6 +87,7 @@ export function cagr(
  * Calculate average (arithmetic mean) return.
  *
  * @param returns - Period returns.
+ * @param options.excludeZeros - Average only non-zero returns (QuantStats). Default: true.
  * @returns Arithmetic mean of returns.
  *
  * @example
@@ -95,8 +96,14 @@ export function cagr(
  * avgReturn(returns); // 0.0125
  * ```
  */
-export function avgReturn(returns: number[]): number {
-  const validated = validateReturns(returns, { allowEmpty: true });
+export function avgReturn(
+  returns: number[],
+  options: { excludeZeros?: boolean } = {}
+): number {
+  const { excludeZeros = true } = options;
+  let validated = validateReturns(returns, { allowEmpty: true });
+  // QuantStats convention: a zero-return period is a period without a position.
+  if (excludeZeros) validated = filter(validated, (r) => r !== 0);
   if (validated.length === 0) {
     return 0.0;
   }
@@ -203,7 +210,8 @@ export function worst(returns: number[]): number {
  * Calculate percentage of positive returns.
  *
  * @param returns - Period returns.
- * @returns Fraction of returns that are positive (0 to 1).
+ * @param options.excludeZeros - Leave zero returns out of the denominator (QuantStats). Default: true.
+ * @returns Fraction of counted returns that are positive (0 to 1).
  *
  * @example
  * ```ts
@@ -211,14 +219,20 @@ export function worst(returns: number[]): number {
  * winRate(returns); // 0.5
  * ```
  */
-export function winRate(returns: number[]): number {
+export function winRate(
+  returns: number[],
+  options: { excludeZeros?: boolean } = {}
+): number {
+  const { excludeZeros = true } = options;
   const validated = validateReturns(returns, { allowEmpty: true });
   if (validated.length === 0) {
     return 0.0;
   }
 
   const nWins = count(validated, (r) => r > 0);
-  return safeDivide(nWins, validated.length, 0.0);
+  // QuantStats convention: zero-return periods are left out of the denominator.
+  const nCounted = excludeZeros ? count(validated, (r) => r !== 0) : validated.length;
+  return safeDivide(nWins, nCounted, 0.0);
 }
 
 /**

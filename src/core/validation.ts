@@ -45,6 +45,39 @@ export function validateReturns(
 }
 
 /**
+ * Validate two same-length series and keep only the rows where both are present.
+ *
+ * Dropping NaN from each series separately would shift one against the other,
+ * so paired metrics (strategy vs benchmark) must use this instead.
+ *
+ * @param first - First series (e.g. strategy returns).
+ * @param second - Second series observed on the same periods (e.g. benchmark).
+ * @param options.allowEmpty - If true, return empty arrays instead of throwing.
+ * @returns The two series restricted to rows where neither is NaN.
+ * @throws BenchmarkMismatchError if the inputs have different lengths.
+ * @throws EmptySeriesError if no row has both values and allowEmpty is false.
+ */
+export function alignPair(
+  first: number[],
+  second: number[],
+  options: { allowEmpty?: boolean } = {}
+): [number[], number[]] {
+  validateBenchmarkMatch(first, second);
+  const a: number[] = [];
+  const b: number[] = [];
+  for (let i = 0; i < first.length; i++) {
+    if (!Number.isNaN(first[i]) && !Number.isNaN(second[i])) {
+      a.push(first[i]);
+      b.push(second[i]);
+    }
+  }
+  if (a.length === 0 && !options.allowEmpty) {
+    throw new EmptySeriesError('No periods with both series present');
+  }
+  return [a, b];
+}
+
+/**
  * Validate that data has minimum required length.
  *
  * @param data - Array to validate.
