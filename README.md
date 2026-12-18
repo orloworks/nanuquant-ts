@@ -6,7 +6,9 @@
 
 Zero-dependency TypeScript library for quantitative finance. Covers return metrics, risk analysis, portfolio optimization, and backtesting.
 
-TypeScript port of [**nanuquant**](https://github.com/orloworks/nanuquant) (Python). Both libraries produce identical numerical output within tight tolerance.
+TypeScript port of [**nanuquant**](https://github.com/orloworks/nanuquant) (Python, [PyPI](https://pypi.org/project/nanuquant/)). Both libraries produce identical numerical output within tight tolerance.
+
+Runs wherever modern JavaScript runs: Node 18+, Bun, Deno, browsers, and Cloudflare Workers and other V8 isolates. It has no dependencies and uses no Node APIs, so it bundles into a Worker without `nodejs_compat`, and imports tree-shake: a Worker that uses only `sharpe` uploads at 4.5 KiB.
 
 ## Install
 
@@ -179,6 +181,21 @@ sharpe(returns, { riskFreeRate: 0.05, periodsPerYear: 12 });
 resetConfig(); // Back to defaults
 ```
 
+## Performance
+
+Median time per call on 8,298 daily SPY returns (Apple M1 Pro; Node 26, Python 3.11 with Polars 1.37). Same input to all three; values agree to 1e-8 or better.
+
+| Metric | nanuquant-ts | nanuquant (Python) | QuantStats |
+|--------|-------------:|-------------------:|-----------:|
+| sharpe | 0.050 ms | 0.011 ms | 0.326 ms |
+| volatility | 0.021 ms | 0.007 ms | 0.308 ms |
+| var (95%) | 0.029 ms | 0.032 ms | 0.369 ms |
+| max_drawdown | 0.164 ms | 0.208 ms | 0.511 ms |
+| calmar | 0.170 ms | 0.238 ms | 0.950 ms |
+| kelly_criterion | 0.382 ms | 0.038 ms | 2.002 ms |
+
+Across the 24 benchmarked metrics nanuquant-ts is a median **5x faster than QuantStats** on this series (27x on 1,000 periods), and Python nanuquant 30x. The full three-way tables, per dataset size, are in nanuquant's [docs/benchmarks.md](https://github.com/orloworks/nanuquant/blob/main/docs/benchmarks.md); reproduce them with `benchmarks/run_benchmarks.py --ts-repo <this checkout>` there, which runs [`bench/bench.mjs`](bench/bench.mjs).
+
 ## QuantStats compatibility
 
 Not a drop-in API (TypeScript, camelCase, plain arrays), but the numbers line up. On the 500-period test fixture, return, risk, distribution, ratio and benchmark metrics match QuantStats (quantstats-lumi) to machine precision once annualization matches. Differences to know:
@@ -208,7 +225,7 @@ See [API.md](./API.md) for the complete API reference.
 
 ## Related Projects
 
-- [**nanuquant**](https://github.com/orloworks/nanuquant) -- The original Python library (Polars-based)
+- [**nanuquant**](https://github.com/orloworks/nanuquant) -- The original Python library (Polars-based), `pip install nanuquant`
 
 ## License
 

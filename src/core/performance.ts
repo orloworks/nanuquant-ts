@@ -16,6 +16,7 @@ import {
   sum,
   filter,
   quantile,
+  map,
 } from './utils';
 import { validateReturns, alignPair } from './validation';
 
@@ -53,7 +54,7 @@ export function sharpe(
   const rfPerPeriod = riskFreeRate / annFactor;
 
   // Excess returns
-  const excessReturns = validated.map((r) => r - rfPerPeriod);
+  const excessReturns = map(validated, (r) => r - rfPerPeriod);
 
   const meanExcess = mean(excessReturns);
   const stdReturns = std(validated, config.ddof);
@@ -100,7 +101,7 @@ export function sortino(
   const rfPerPeriod = riskFreeRate / annFactor;
 
   // Adjust returns for risk-free rate
-  const adjustedReturns = validated.map((r) => r - rfPerPeriod);
+  const adjustedReturns = map(validated, (r) => r - rfPerPeriod);
 
   // Calculate downside deviation (non-annualized)
   const n = adjustedReturns.length;
@@ -111,7 +112,7 @@ export function sortino(
     return meanRet > 0 ? Infinity : 0.0;
   }
 
-  const squaredSum = sum(negativeReturns.map((r) => r * r));
+  const squaredSum = sum(map(negativeReturns, (r) => r * r));
   const downside = Math.sqrt(squaredSum / n);
 
   if (downside === 0) {
@@ -204,7 +205,7 @@ export function omega(
 
   // Adjust returns for risk-free rate
   const rfPerPeriod = riskFreeRate / annFactor;
-  const adjustedReturns = validated.map((r) => r - rfPerPeriod);
+  const adjustedReturns = map(validated, (r) => r - rfPerPeriod);
 
   // Convert annualized threshold to per-period (QuantStats formula)
   let thresholdPerPeriod: number;
@@ -215,7 +216,7 @@ export function omega(
   }
 
   // Calculate gains and losses relative to threshold
-  const returnsLessThresh = adjustedReturns.map((r) => r - thresholdPerPeriod);
+  const returnsLessThresh = map(adjustedReturns, (r) => r - thresholdPerPeriod);
 
   const gains = filter(returnsLessThresh, (r) => r > 0);
   const losses = filter(returnsLessThresh, (r) => r < 0);
@@ -476,11 +477,11 @@ export function greeks(
 
   // Covariance (population mean)
   const cov = mean(
-    validatedReturns.map((r, i) => (r - meanRet) * (validatedBenchmark[i] - meanBench))
+    map(validatedReturns, (r, i) => (r - meanRet) * (validatedBenchmark[i] - meanBench))
   );
   // Variance of benchmark (population)
   const varBench = mean(
-    validatedBenchmark.map((b) => Math.pow(b - meanBench, 2))
+    map(validatedBenchmark, (b) => Math.pow(b - meanBench, 2))
   );
 
   let beta: number;
@@ -522,7 +523,7 @@ export function informationRatio(
   }
 
   // Active returns (tracking difference)
-  const active = validatedReturns.map((r, i) => r - validatedBenchmark[i]);
+  const active = map(validatedReturns, (r, i) => r - validatedBenchmark[i]);
 
   const meanActive = mean(active);
   const stdActive = std(active, 1);
@@ -563,7 +564,7 @@ export function rSquared(returns: number[], benchmark: number[]): number {
 
   // Sample covariance (N-1 denominator)
   const covSum = sum(
-    validatedReturns.map(
+    map(validatedReturns,
       (r, i) => (r - meanRet) * (validatedBenchmark[i] - meanBench)
     )
   );
@@ -661,7 +662,7 @@ export function benchmarkCorrelation(
 
   // Sample covariance (N-1 denominator)
   const covSum = sum(
-    validatedReturns.map(
+    map(validatedReturns,
       (r, i) => (r - meanRet) * (validatedBenchmark[i] - meanBench)
     )
   );

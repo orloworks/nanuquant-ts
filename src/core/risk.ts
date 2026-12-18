@@ -14,6 +14,7 @@ import {
   min as arrayMin,
   quantile,
   filter,
+  map,
 } from './utils';
 import { validateMinLength, validateReturns } from './validation';
 import { MetricsError } from '../exceptions';
@@ -235,7 +236,7 @@ export function ulcerIndex(returns: number[]): number {
   const ddSeries = toDrawdownSeries(validated);
 
   // Square the drawdowns and sum
-  const ddSquaredSum = sum(ddSeries.map((d) => d * d));
+  const ddSquaredSum = sum(map(ddSeries, (d) => d * d));
 
   // Use (n - 1) denominator to match QuantStats
   return Math.sqrt(ddSquaredSum / (n - 1));
@@ -272,7 +273,7 @@ export function downsideDeviation(
   const n = validated.length;
 
   // Get returns below target
-  const excess = validated.map((r) => r - mar);
+  const excess = map(validated, (r) => r - mar);
   const negativeReturns = filter(excess, (r) => r < 0);
 
   if (negativeReturns.length === 0) {
@@ -280,7 +281,7 @@ export function downsideDeviation(
   }
 
   // Sum of squared negative returns divided by total count
-  const squaredSum = sum(negativeReturns.map((r) => r * r));
+  const squaredSum = sum(map(negativeReturns, (r) => r * r));
   const dd = Math.sqrt(squaredSum / n);
 
   if (annualize) {
@@ -392,7 +393,7 @@ export function entropicVar(
     throw new MetricsError(`confidence must be between 0 and 1, got ${confidence}`);
   }
 
-  const losses = validated.map((r) => -r);
+  const losses = map(validated, (r) => -r);
   const alpha = 1 - confidence;
   let lmax = -Infinity;
   for (const l of losses) if (l > lmax) lmax = l;
@@ -403,7 +404,7 @@ export function entropicVar(
 
   // Exponents are centred on lmax so exp() never overflows.
   const logMeanExp = (z: number): number =>
-    z * lmax + Math.log(mean(losses.map((l) => Math.exp(z * (l - lmax)))));
+    z * lmax + Math.log(mean(map(losses, (l) => Math.exp(z * (l - lmax)))));
   // The objective's derivative has the sign of g, which rises from ln(alpha) at z=0
   // to a positive limit, so bisection on g finds the minimiser without bounds on z.
   const g = (z: number): number => {

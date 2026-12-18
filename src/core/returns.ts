@@ -36,7 +36,8 @@ export function comp(returns: number[]): number {
   }
 
   // Product of (1 + r) for all r, minus 1
-  const product = validated.reduce((acc, r) => acc * (1 + r), 1);
+  let product = 1;
+  for (const r of validated) product *= 1 + r;
   return product - 1;
 }
 

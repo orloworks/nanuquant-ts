@@ -49,7 +49,7 @@ export function safeDivide(
  */
 export function mean(arr: number[]): number {
   if (arr.length === 0) return 0;
-  return arr.reduce((sum, x) => sum + x, 0) / arr.length;
+  return sum(arr) / arr.length;
 }
 
 /**
@@ -59,7 +59,9 @@ export function mean(arr: number[]): number {
  * @returns Sum of all elements.
  */
 export function sum(arr: number[]): number {
-  return arr.reduce((acc, x) => acc + x, 0);
+  let acc = 0;
+  for (let i = 0; i < arr.length; i++) acc += arr[i];
+  return acc;
 }
 
 /**
@@ -71,10 +73,7 @@ export function sum(arr: number[]): number {
  */
 export function std(arr: number[], ddof: number = 1): number {
   if (arr.length <= ddof) return 0;
-  const m = mean(arr);
-  const squaredDiffs = arr.map((x) => (x - m) ** 2);
-  const variance = sum(squaredDiffs) / (arr.length - ddof);
-  return Math.sqrt(variance);
+  return Math.sqrt(variance(arr, ddof));
 }
 
 /**
@@ -87,8 +86,9 @@ export function std(arr: number[], ddof: number = 1): number {
 export function variance(arr: number[], ddof: number = 1): number {
   if (arr.length <= ddof) return 0;
   const m = mean(arr);
-  const squaredDiffs = arr.map((x) => (x - m) ** 2);
-  return sum(squaredDiffs) / (arr.length - ddof);
+  let ss = 0;
+  for (let i = 0; i < arr.length; i++) ss += (arr[i] - m) ** 2;
+  return ss / (arr.length - ddof);
 }
 
 /**
@@ -102,7 +102,7 @@ export function quantile(arr: number[], q: number): number {
   if (arr.length === 0) return NaN;
   if (arr.length === 1) return arr[0];
 
-  const sorted = [...arr].sort((a, b) => a - b);
+  const sorted = Float64Array.from(arr).sort(); // numeric sort, no comparator calls
   const pos = (sorted.length - 1) * q;
   const lower = Math.floor(pos);
   const upper = Math.ceil(pos);
@@ -210,7 +210,7 @@ export function cumSum(arr: number[]): number[] {
  * @returns Cumulative compounded returns.
  */
 export function compoundReturns(returns: number[]): number[] {
-  return cumProd(returns).map((x) => x - 1);
+  return map(cumProd(returns), (x) => x - 1);
 }
 
 /**
@@ -220,7 +220,7 @@ export function compoundReturns(returns: number[]): number[] {
  * @returns Log (geometric) returns.
  */
 export function logReturns(returns: number[]): number[] {
-  return returns.map((r) => Math.log(1 + r));
+  return map(returns, (r) => Math.log(1 + r));
 }
 
 /**
@@ -230,7 +230,7 @@ export function logReturns(returns: number[]): number[] {
  * @returns Simple (arithmetic) returns.
  */
 export function simpleReturns(logRets: number[]): number[] {
-  return logRets.map((r) => Math.exp(r) - 1);
+  return map(logRets, (r) => Math.exp(r) - 1);
 }
 
 /**
@@ -244,7 +244,23 @@ export function filter(
   arr: number[],
   predicate: (x: number) => boolean
 ): number[] {
-  return arr.filter(predicate);
+  // Loops, not Array.prototype.filter/map: V8's builtins are several times slower on large double arrays.
+  const out: number[] = [];
+  for (let i = 0; i < arr.length; i++) if (predicate(arr[i])) out.push(arr[i]);
+  return out;
+}
+
+/**
+ * Map a number array (a faster `arr.map` for large arrays; see `filter`).
+ *
+ * @param arr - Input array.
+ * @param fn - Mapping function, given the element and its index.
+ * @returns New array of mapped values.
+ */
+export function map(arr: number[], fn: (x: number, i: number) => number): number[] {
+  const out = new Array<number>(arr.length);
+  for (let i = 0; i < arr.length; i++) out[i] = fn(arr[i], i);
+  return out;
 }
 
 /**
@@ -258,5 +274,7 @@ export function count(
   arr: number[],
   predicate: (x: number) => boolean
 ): number {
-  return arr.filter(predicate).length;
+  let n = 0;
+  for (let i = 0; i < arr.length; i++) if (predicate(arr[i])) n++;
+  return n;
 }
