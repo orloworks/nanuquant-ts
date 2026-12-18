@@ -6,7 +6,8 @@
 
 import { getConfig } from '../config';
 import { Greeks } from '../types';
-import { comp, cagr, profitFactor, payoffRatio, winRate } from './returns';
+import { comp, cagr, profitFactor, payoffRatio, winRate, excessReturns } from './returns';
+import type { RiskFree } from './returns';
 import { maxDrawdown, ulcerIndex } from './risk';
 import {
   getAnnualizationFactor,
@@ -25,7 +26,7 @@ import { validateReturns, alignPair } from './validation';
  *
  * @param returns - Period returns.
  * @param options - Optional parameters.
- * @param options.riskFreeRate - Annualized risk-free rate. Default: 0.
+ * @param options.riskFreeRate - Annualized rate, or per-period risk-free returns (e.g. BIL daily returns) aligned with `returns`; see {@link excessReturns}. Default: config (0).
  * @param options.periodsPerYear - Periods per year for annualization.
  * @returns Sharpe ratio (excess return / volatility).
  *
@@ -37,27 +38,26 @@ import { validateReturns, alignPair } from './validation';
  */
 export function sharpe(
   returns: number[],
-  options: { riskFreeRate?: number; periodsPerYear?: number } = {}
+  options: { riskFreeRate?: RiskFree; periodsPerYear?: number } = {}
 ): number {
-  const validated = validateReturns(returns, { allowEmpty: true });
-  if (validated.length === 0) {
-    return 0.0;
-  }
-
   const config = getConfig();
   const { riskFreeRate = config.riskFreeRate, periodsPerYear } = options;
   const annFactor = getAnnualizationFactor(
     periodsPerYear ?? config.periodsPerYear
   );
 
-  // Convert annual risk-free to per-period
-  const rfPerPeriod = riskFreeRate / annFactor;
+  const excess = validateReturns(
+    excessReturns(returns, riskFreeRate, { periodsPerYear: annFactor }),
+    { allowEmpty: true }
+  );
+  if (excess.length === 0) {
+    return 0.0;
+  }
 
-  // Excess returns
-  const excessReturns = map(validated, (r) => r - rfPerPeriod);
-
-  const meanExcess = mean(excessReturns);
-  const stdReturns = std(validated, config.ddof);
+  const meanExcess = mean(excess);
+  // Std of excess: equals std of returns for a constant rate, and is the right
+  // denominator when the risk-free rate varies by period.
+  const stdReturns = std(excess, config.ddof);
 
   if (stdReturns === 0) {
     return 0.0;
@@ -72,7 +72,7 @@ export function sharpe(
  *
  * @param returns - Period returns.
  * @param options - Optional parameters.
- * @param options.riskFreeRate - Annualized risk-free rate. Default: 0.
+ * @param options.riskFreeRate - Annualized rate, or per-period risk-free returns (e.g. BIL daily returns) aligned with `returns`; see {@link excessReturns}. Default: config (0).
  * @param options.periodsPerYear - Periods per year for annualization.
  * @returns Sortino ratio (mean return / downside deviation).
  *
@@ -84,24 +84,21 @@ export function sharpe(
  */
 export function sortino(
   returns: number[],
-  options: { riskFreeRate?: number; periodsPerYear?: number } = {}
+  options: { riskFreeRate?: RiskFree; periodsPerYear?: number } = {}
 ): number {
-  const validated = validateReturns(returns, { allowEmpty: true });
-  if (validated.length === 0) {
-    return 0.0;
-  }
-
   const config = getConfig();
   const { riskFreeRate = config.riskFreeRate, periodsPerYear } = options;
   const annFactor = getAnnualizationFactor(
     periodsPerYear ?? config.periodsPerYear
   );
 
-  // Convert annual risk-free to per-period
-  const rfPerPeriod = riskFreeRate / annFactor;
-
-  // Adjust returns for risk-free rate
-  const adjustedReturns = map(validated, (r) => r - rfPerPeriod);
+  const adjustedReturns = validateReturns(
+    excessReturns(returns, riskFreeRate, { periodsPerYear: annFactor }),
+    { allowEmpty: true }
+  );
+  if (adjustedReturns.length === 0) {
+    return 0.0;
+  }
 
   // Calculate downside deviation (non-annualized)
   const n = adjustedReturns.length;
@@ -169,7 +166,7 @@ export function calmar(
  * @param returns - Period returns.
  * @param options - Optional parameters.
  * @param options.threshold - Required return (annualized). Default: 0.
- * @param options.riskFreeRate - Risk-free rate (annualized). Default: 0.
+ * @param options.riskFreeRate - Annualized rate, or per-period risk-free returns aligned with `returns`; see {@link excessReturns}. Default: 0.
  * @param options.periodsPerYear - Periods per year for threshold conversion.
  * @returns Omega ratio (probability-weighted gains / losses).
  *
@@ -183,29 +180,27 @@ export function omega(
   returns: number[],
   options: {
     threshold?: number;
-    riskFreeRate?: number;
+    riskFreeRate?: RiskFree;
     periodsPerYear?: number;
   } = {}
 ): number {
-  const validated = validateReturns(returns, { allowEmpty: true });
-  if (validated.length < 2) {
-    return NaN;
-  }
-
   const { threshold = 0.0, riskFreeRate = 0.0, periodsPerYear } = options;
-
-  if (threshold <= -1) {
-    return NaN;
-  }
-
   const config = getConfig();
   const annFactor = getAnnualizationFactor(
     periodsPerYear ?? config.periodsPerYear
   );
 
-  // Adjust returns for risk-free rate
-  const rfPerPeriod = riskFreeRate / annFactor;
-  const adjustedReturns = map(validated, (r) => r - rfPerPeriod);
+  const adjustedReturns = validateReturns(
+    excessReturns(returns, riskFreeRate, { periodsPerYear: annFactor }),
+    { allowEmpty: true }
+  );
+  if (adjustedReturns.length < 2) {
+    return NaN;
+  }
+
+  if (threshold <= -1) {
+    return NaN;
+  }
 
   // Convert annualized threshold to per-period (QuantStats formula)
   let thresholdPerPeriod: number;

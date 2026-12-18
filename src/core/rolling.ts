@@ -15,6 +15,8 @@ import { RollingGreeks } from '../types';
 import { getConfig } from '../config';
 import { getAnnualizationFactor, mean, std, sum } from './utils';
 import { validateReturns, validateBenchmarkMatch } from './validation';
+import { excessReturns } from './returns';
+import type { RiskFree } from './returns';
 
 /**
  * NaN both series wherever either is missing, keeping every position.
@@ -138,7 +140,7 @@ export function rollingVolatility(
  *
  * @param returns - Period returns.
  * @param options - Optional parameters.
- * @param options.riskFreeRate - Annualized risk-free rate. Default: 0.
+ * @param options.riskFreeRate - Annualized rate, or per-period risk-free returns aligned with `returns`; see {@link excessReturns}. A period with a missing risk-free value makes its windows NaN. Default: 0.
  * @param options.rollingPeriod - Window size. Default: 126.
  * @param options.periodsPerYear - Periods per year for annualization. Default: global config (252).
  * @param options.annualize - Whether to annualize. Default: true.
@@ -153,36 +155,30 @@ export function rollingVolatility(
 export function rollingSharpe(
   returns: number[],
   options: {
-    riskFreeRate?: number;
+    riskFreeRate?: RiskFree;
     rollingPeriod?: number;
     periodsPerYear?: number;
     annualize?: boolean;
   } = {}
 ): number[] {
-  const validated = validateReturns(returns, { allowEmpty: true, dropNaN: false });
   const {
     riskFreeRate = 0.0,
     rollingPeriod = 126,
     periodsPerYear = getConfig().periodsPerYear,
     annualize = true,
   } = options;
+  const annFactor = getAnnualizationFactor(periodsPerYear);
+  const validated = validateReturns(
+    excessReturns(returns, riskFreeRate, { periodsPerYear: annFactor }),
+    { allowEmpty: true, dropNaN: false }
+  );
 
   if (validated.length < rollingPeriod) {
     return new Array(validated.length).fill(NaN);
   }
 
-  const annFactor = getAnnualizationFactor(periodsPerYear);
-
-  // Convert annual risk-free to per-period
-  const rfPerPeriod = riskFreeRate / annFactor;
-
-  // Excess returns
-  const excessReturns = validated.map((r) => r - rfPerPeriod);
-
-  // Rolling mean of excess returns
-  const rollMean = rollingMean(excessReturns, rollingPeriod);
-
-  // Rolling std of original returns (like QuantStats)
+  const rollMean = rollingMean(validated, rollingPeriod);
+  // Std of excess: same as std of returns for a constant rate (QuantStats).
   const rollStd = rollingStd(validated, rollingPeriod, 1);
 
   // Sharpe = mean_excess / std_returns
@@ -205,7 +201,7 @@ export function rollingSharpe(
  *
  * @param returns - Period returns.
  * @param options - Optional parameters.
- * @param options.riskFreeRate - Annualized risk-free rate. Default: 0.
+ * @param options.riskFreeRate - Annualized rate, or per-period risk-free returns aligned with `returns`; see {@link excessReturns}. A period with a missing risk-free value makes its windows NaN. Default: 0.
  * @param options.rollingPeriod - Window size. Default: 126.
  * @param options.periodsPerYear - Periods per year for annualization. Default: global config (252).
  * @param options.annualize - Whether to annualize. Default: true.
@@ -220,37 +216,32 @@ export function rollingSharpe(
 export function rollingSortino(
   returns: number[],
   options: {
-    riskFreeRate?: number;
+    riskFreeRate?: RiskFree;
     rollingPeriod?: number;
     periodsPerYear?: number;
     annualize?: boolean;
   } = {}
 ): number[] {
-  const validated = validateReturns(returns, { allowEmpty: true, dropNaN: false });
   const {
     riskFreeRate = 0.0,
     rollingPeriod = 126,
     periodsPerYear = getConfig().periodsPerYear,
     annualize = true,
   } = options;
+  const annFactor = getAnnualizationFactor(periodsPerYear);
+  const validated = validateReturns(
+    excessReturns(returns, riskFreeRate, { periodsPerYear: annFactor }),
+    { allowEmpty: true, dropNaN: false }
+  );
 
   if (validated.length < rollingPeriod) {
     return new Array(validated.length).fill(NaN);
   }
 
-  const annFactor = getAnnualizationFactor(periodsPerYear);
-
-  // Convert annual risk-free to per-period
-  const rfPerPeriod = riskFreeRate / annFactor;
-
-  // Adjusted returns
-  const adjusted = validated.map((r) => r - rfPerPeriod);
-
-  // Rolling mean of adjusted returns
-  const rollMean = rollingMean(adjusted, rollingPeriod);
+  const rollMean = rollingMean(validated, rollingPeriod);
 
   // For downside deviation: square negative values, sum in window, divide by n, sqrt
-  const negativeSquared = adjusted.map((r) => (Number.isNaN(r) || r < 0 ? r * r : 0));
+  const negativeSquared = validated.map((r) => (Number.isNaN(r) || r < 0 ? r * r : 0));
   const rollNegSqSum = rollingSum(negativeSquared, rollingPeriod);
 
   const result: number[] = [];

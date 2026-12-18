@@ -16,6 +16,57 @@ import {
   min as arrayMin,
 } from './utils';
 import { validateReturns } from './validation';
+import { MetricsError } from '../exceptions';
+
+/**
+ * Risk-free input accepted by excess-return metrics.
+ *
+ * - `number`: an annualized rate, converted per period as `rate / periodsPerYear`.
+ * - `number[]`: the per-period returns of a cash proxy (e.g. BIL or SGOV daily
+ *   returns), aligned with the returns series and subtracted period by period.
+ */
+export type RiskFree = number | number[];
+
+/**
+ * Subtract a risk-free rate or series from returns, position by position.
+ *
+ * A period where either value is NaN comes out NaN, so point metrics drop it and
+ * rolling metrics treat it as missing.
+ *
+ * @param returns - Period returns.
+ * @param riskFree - Annualized rate, or per-period risk-free returns of the same length. Default: 0.
+ * @param options.periodsPerYear - Used to de-annualize a scalar rate. Default: global config (252).
+ * @returns Excess returns, same length as `returns`.
+ * @throws MetricsError if a risk-free series has a different length than `returns`.
+ *
+ * @example
+ * ```ts
+ * excessReturns([0.01, 0.02], 0.0252);          // [0.0099, 0.0199]
+ * excessReturns([0.01, 0.02], [0.0002, 0.0001]); // [0.0098, 0.0199]
+ * ```
+ */
+export function excessReturns(
+  returns: number[],
+  riskFree: RiskFree = 0,
+  options: { periodsPerYear?: number } = {}
+): number[] {
+  const n = returns.length;
+  const out = new Array<number>(n);
+  const check = (v: unknown): number => {
+    if (typeof v !== 'number') throw new TypeError(`Expected number, got ${typeof v}`);
+    return v;
+  };
+  if (typeof riskFree === 'number') {
+    const rf = riskFree / getAnnualizationFactor(options.periodsPerYear ?? getConfig().periodsPerYear);
+    for (let i = 0; i < n; i++) out[i] = check(returns[i]) - rf;
+  } else {
+    if (riskFree.length !== n) {
+      throw new MetricsError(`Risk-free series length (${riskFree.length}) != returns length (${n})`);
+    }
+    for (let i = 0; i < n; i++) out[i] = check(returns[i]) - check(riskFree[i]);
+  }
+  return out;
+}
 
 /**
  * Calculate total compounded return.
