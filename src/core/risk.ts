@@ -15,7 +15,8 @@ import {
   quantile,
   filter,
 } from './utils';
-import { validateReturns } from './validation';
+import { validateMinLength, validateReturns } from './validation';
+import { MetricsError } from '../exceptions';
 import { skewness, kurtosis } from './distribution';
 
 /**
@@ -358,6 +359,76 @@ export function historicalCvar(
   }
 
   return mean(tailLosses);
+}
+
+/**
+ * Calculate Entropic Value at Risk (EVaR, Ahmadi-Javid 2012).
+ *
+ * The tightest Chernoff bound on the loss quantile, a coherent risk measure at
+ * least as conservative as CVaR:
+ *   EVaR = inf_{z>0} (1/z) · ln(E[exp(z·L)] / (1 - confidence)),  L = -returns.
+ * Matches Python nanuquant's `institutional.entropic_var`.
+ *
+ * @param returns - Period returns (at least 10 after dropping NaN).
+ * @param options - Optional parameters.
+ * @param options.confidence - Confidence level, strictly between 0 and 1. Default: 0.95.
+ * @returns -EVaR as a signed return (a loss is negative): EVaR <= CVaR <= VaR.
+ * @throws InsufficientDataError with fewer than 10 returns.
+ * @throws MetricsError when confidence is outside (0, 1).
+ *
+ * @example
+ * ```ts
+ * entropicVar(returns, { confidence: 0.99 });
+ * ```
+ */
+export function entropicVar(
+  returns: number[],
+  options: { confidence?: number } = {}
+): number {
+  const validated = validateReturns(returns);
+  validateMinLength(validated, 10, 'entropicVar');
+  const { confidence = 0.95 } = options;
+  if (!(confidence > 0 && confidence < 1)) {
+    throw new MetricsError(`confidence must be between 0 and 1, got ${confidence}`);
+  }
+
+  const losses = validated.map((r) => -r);
+  const alpha = 1 - confidence;
+  let lmax = -Infinity;
+  for (const l of losses) if (l > lmax) lmax = l;
+  // With alpha <= share of observations at the largest loss, the infimum is that loss (z -> inf).
+  if (filter(losses, (l) => l === lmax).length / losses.length >= alpha) {
+    return -lmax;
+  }
+
+  // Exponents are centred on lmax so exp() never overflows.
+  const logMeanExp = (z: number): number =>
+    z * lmax + Math.log(mean(losses.map((l) => Math.exp(z * (l - lmax)))));
+  // The objective's derivative has the sign of g, which rises from ln(alpha) at z=0
+  // to a positive limit, so bisection on g finds the minimiser without bounds on z.
+  const g = (z: number): number => {
+    let total = 0;
+    let weighted = 0;
+    for (const l of losses) {
+      const w = Math.exp(z * (l - lmax));
+      total += w;
+      weighted += w * l;
+    }
+    return (z * weighted) / total - (z * lmax + Math.log(total / losses.length)) + Math.log(alpha);
+  };
+
+  let lo = 0;
+  let hi = 1 / std(losses, 0);
+  while (g(hi) < 0) {
+    lo = hi;
+    hi *= 2;
+  }
+  for (let i = 0; i < 100; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (g(mid) < 0) lo = mid;
+    else hi = mid;
+  }
+  return -(logMeanExp(hi) - Math.log(alpha)) / hi;
 }
 
 /**

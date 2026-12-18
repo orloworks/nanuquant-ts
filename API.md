@@ -467,6 +467,16 @@ function cornishFisherVar(
 ```
 VaR adjusted for skewness and excess kurtosis via Cornish-Fisher expansion.
 
+### entropicVar
+
+```typescript
+function entropicVar(
+  returns: number[],
+  options?: { confidence?: number }
+): number
+```
+Entropic VaR (Ahmadi-Javid 2012): `inf_{z>0} (1/z)·ln(E[exp(z·L)] / (1 - confidence))` with `L = -returns`. A coherent risk measure, at least as conservative as CVaR. Returns a negative number (`-EVaR`), so EVaR <= CVaR <= VaR. Needs at least 10 returns (`InsufficientDataError`) and `0 < confidence < 1` (`MetricsError`). When `1 - confidence` is at most the share of observations at the worst loss, it returns that loss. Matches Python `nanuquant.institutional.entropic_var` (0.4.1+).
+
 ### DrawdownEpisode
 
 ```typescript
