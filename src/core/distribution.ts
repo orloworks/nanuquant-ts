@@ -29,7 +29,7 @@ export function skewness(returns: number[]): number {
 
   const n = validated.length;
   const m = mean(validated);
-  const s = std(validated, 1); // sample std
+  const s = std(validated, 0); // population moments; the bias correction below assumes them
 
   if (s === 0) {
     return 0.0;
@@ -64,7 +64,7 @@ export function kurtosis(returns: number[]): number {
 
   const n = validated.length;
   const m = mean(validated);
-  const s = std(validated, 1); // sample std
+  const s = std(validated, 0); // population moments; the bias correction below assumes them
 
   if (s === 0) {
     return 0.0;

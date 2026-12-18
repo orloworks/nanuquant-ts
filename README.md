@@ -178,6 +178,16 @@ sharpe(returns, { riskFreeRate: 0.05, periodsPerYear: 12 });
 resetConfig(); // Back to defaults
 ```
 
+## QuantStats compatibility
+
+Not a drop-in API (TypeScript, camelCase, plain arrays), but the numbers line up. On the 500-period test fixture, return, risk, distribution, ratio and benchmark metrics match QuantStats (quantstats-lumi) to machine precision once annualization matches. Differences to know:
+
+- **Annualization**: QuantStats annualizes with 365 periods/year; nanuquant defaults to 252. Pass `periodsPerYear: 365` (or set it in config) for identical Sharpe, Sortino, volatility, alpha and rolling metrics.
+- **Drawdowns** start from capital 1.0, so a loss in the first period counts. Same result as QuantStats once a series starts with a non-negative return.
+- **Risk-free rate** is converted per period arithmetically (`rf / periods`); QuantStats does it geometrically. Small differences when `riskFreeRate` is non-zero.
+- **CAGR / Calmar** use period counts, not calendar days; **Treynor** uses CAGR, not total return.
+- **Missing data**: paired metrics use rows where both series are present, rolling windows with a gap are NaN, and ruin (wealth <= 0) pins drawdown at -1.
+
 ## Design Principles
 
 - **Zero dependencies** -- Pure TypeScript, no external packages

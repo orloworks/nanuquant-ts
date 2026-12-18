@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1
+
+### Fixed
+- `skewness` and `kurtosis` normalised by the sample standard deviation instead of the population moments, so they were off by up to ~7% from Python nanuquant, pandas and QuantStats. They now match exactly, and `cornishFisherVar` (which uses them) now matches Python to ~1e-9.
+
 ## 2.0.0
 
 Brings the port in line with Python nanuquant's correctness fixes. Several results change; see Breaking.

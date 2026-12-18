@@ -31,14 +31,12 @@ describe('Distribution Metrics', () => {
 
   it('skewness matches Python', () => {
     const result = skewness(returns);
-    // Use STATISTICAL tolerance because different libraries use different bias correction
-    assertClose(result, expected.skewness, TOLERANCES.STATISTICAL, 'skewness');
+    assertClose(result, expected.skewness, TOLERANCES.TIGHT, 'skewness');
   });
 
   it('kurtosis matches Python', () => {
     const result = kurtosis(returns);
-    // Use STATISTICAL tolerance because different libraries use different bias correction
-    assertClose(result, expected.kurtosis, TOLERANCES.STATISTICAL, 'kurtosis');
+    assertClose(result, expected.kurtosis, TOLERANCES.TIGHT, 'kurtosis');
   });
 
   it('expectedReturn matches Python', () => {
