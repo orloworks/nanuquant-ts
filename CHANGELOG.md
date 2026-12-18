@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.1
+
+### Performance
+- Hot paths use plain loops instead of `Array.prototype.map`/`filter`/`reduce`, which V8 runs several times slower on large number arrays, and `quantile` sorts a `Float64Array`. On 8,298 daily SPY returns `sharpe` is ~9x faster, `comp` and input validation ~5x, `tailRatio` ~3x. Results are bit-identical to 2.1.0 (checked on SPY, QQQ and BND).
+
+### Added
+- `bench/bench.mjs`: times the library on a returns file; Python nanuquant's `benchmarks/run_benchmarks.py --ts-repo` uses it for a three-way comparison with QuantStats.
+
 ## 2.1.0
 
 ### Added

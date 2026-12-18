@@ -27,18 +27,26 @@ export function validateReturns(
 ): number[] {
   const { allowEmpty = false, dropNaN = true } = options;
 
-  // Drop NaN values if requested (default behavior)
-  const result = dropNaN ? data.filter((x) => !Number.isNaN(x)) : data;
-
-  if (result.length === 0 && !allowEmpty) {
-    throw new EmptySeriesError('Returns series is empty');
-  }
-
-  // Verify all values are numbers
-  for (const value of result) {
+  // One pass to type-check and count NaN; copy with slice() (fast) when nothing is dropped.
+  let nanCount = 0;
+  for (let i = 0; i < data.length; i++) {
+    const value = data[i];
     if (typeof value !== 'number') {
       throw new TypeError(`Expected number, got ${typeof value}`);
     }
+    if (Number.isNaN(value)) nanCount++;
+  }
+  let result: number[];
+  if (!dropNaN || nanCount === 0) {
+    result = data.slice();
+  } else {
+    result = new Array<number>(data.length - nanCount);
+    let j = 0;
+    for (let i = 0; i < data.length; i++) if (!Number.isNaN(data[i])) result[j++] = data[i];
+  }
+
+  if (result.length === 0 && !allowEmpty) {
+    throw new EmptySeriesError('Returns series is empty');
   }
 
   return result;
