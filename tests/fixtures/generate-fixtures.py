@@ -388,9 +388,36 @@ def generate_parity(output_dir: Path) -> None:
             {"nTrials": n, "sharpeStd": s, "expected": sharpe_drift - e_max(n, s)} for n, s in trials
         ],
     }
+    parity.update(generate_period_parity(output_dir))
     with open(output_dir / "parity.json", "w") as f:
         json.dump(to_json_safe(parity), f, indent=2)
     print(f"  - expected/normal.json, expected/parity.json ({len(parity)} metrics)")
+
+
+def generate_period_parity(output_dir: Path) -> dict:
+    """drawdown_stats, period_stats, trailing_returns and the quarter / ISO-week tables.
+
+    On the fixture returns with their dates; "short" is the first 152 days
+    (2020-01-01 to 2020-05-31): shorter than the 6-month and longer windows, and its
+    3-month base is clamped from Feb 31 to Feb 29.
+    """
+    import nanuquant as nq
+
+    inputs = json.loads((output_dir.parent / "inputs.json").read_text())
+    r = pl.Series(inputs["returns"])
+    d = pl.Series([date.fromisoformat(s) for s in inputs["dates"]])
+    short_r, short_d = r[:152], d[:152]
+    return {
+        "drawdownStats": nq.drawdown_stats(r),
+        "drawdownStatsShort": nq.drawdown_stats(short_r),
+        "periodStats": nq.period_stats(r, d),
+        "periodStatsShort": nq.period_stats(short_r, short_d),
+        "trailingReturns": nq.trailing_returns(r, d),
+        "trailingReturnsShort": nq.trailing_returns(short_r, short_d),
+        "trailingReturnsAsOf": nq.trailing_returns(r, d, as_of=date(2021, 6, 15)),
+        "quarterlyReturns": nq.quarterly_returns(r, dates=d).rows(),
+        "weeklyReturns": nq.weekly_returns(r, dates=d).rows(),
+    }
 
 
 if __name__ == "__main__":

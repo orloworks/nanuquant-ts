@@ -37,14 +37,14 @@ All returns are decimal fractions: `0.01` = 1%.
 
 ### Core Metrics
 - **Returns**: `comp`, `cagr`, `avgReturn`, `winRate`, `payoffRatio`, `profitFactor`, `consecutiveWins`, `consecutiveLosses`
-- **Risk**: `volatility`, `varMetric`, `cvar`, `historicalVar`, `historicalCvar`, `cornishFisherVar`, `entropicVar`, `maxDrawdown`, `drawdownDetails`, `ulcerIndex`, `downsideDeviation`
+- **Risk**: `volatility`, `varMetric`, `cvar`, `historicalVar`, `historicalCvar`, `cornishFisherVar`, `entropicVar`, `maxDrawdown`, `drawdownDetails`, `drawdownStats`, `ulcerIndex`, `downsideDeviation`
 - **Performance**: `sharpe`, `sortino`, `calmar`, `omega`, `greeks`, `informationRatio`, `treynorRatio`, `kellyCriterion`
 - **Trading**: `smartSharpe`, `smartSortino`, `adjustedSortino`, `autocorrPenalty`, `riskOfRuin`, `cpcIndex`, `serenityIndex`, `exposure`
 - **Sharpe robustness** (Bailey & López de Prado): `probabilisticSharpeRatio`, `deflatedSharpeRatio`, `minimumTrackRecordLength`, `expectedMaxSharpe`, `deflatedSharpeHaircut`
 - **Correlation**: `correlation`, `covariance`, `downsideCorrelation`, `upsideCorrelation`, `rollingCorrelation`
 - **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`
 - **Rolling**: `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks`
-- **Timeseries**: `cumulativeReturns`, `yearlyReturns`, `monthlyReturns`, `histogram`, `periodReturns`
+- **Timeseries**: `cumulativeReturns`, `yearlyReturns`, `quarterlyReturns`, `monthlyReturns`, `weeklyReturns`, `histogram`, `periodReturns`, `periodStats`, `trailingReturns`
 - **Indicators** (on prices): `currentPrice`, `sma`, `ema`, `rsi`, `cumulativeReturn`, `windowMaxDrawdown`, `currentDrawdown`, `stdDevReturn`, `movingAverageReturn`
 
 ### Portfolio Optimization

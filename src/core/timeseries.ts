@@ -2,11 +2,13 @@
  * Timeseries analysis for nanuquant.
  *
  * This module provides functions that return arrays rather than scalars,
- * designed for visualization and multi-period analysis.
+ * designed for visualization and multi-period analysis. Dated functions bucket
+ * each date by its UTC calendar day, so `new Date('2024-01-31')` is in January.
  */
 
 import { sum, mean, std, quantile, min as iterMin, max as iterMax } from './utils';
 import { validateReturns } from './validation';
+import { geometricMean, skewness, kurtosis } from './distribution';
 
 /**
  * Drop missing (NaN) returns together with their dates and order the rest
@@ -373,7 +375,7 @@ export function yearlyReturns(
     throw new Error('Returns and dates must have the same length');
   }
 
-  return groupReturns(validated, dates, (d) => d.getFullYear().toString(), compounded);
+  return groupReturns(validated, dates, (d) => d.getUTCFullYear().toString(), compounded);
 }
 
 /**
@@ -414,14 +416,14 @@ export function monthlyReturns(
   return groupReturns(
     validated,
     dates,
-    (d) => `${d.getFullYear()}-${d.getMonth() + 1}`,
+    (d) => `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}`,
     compounded
   );
 }
 
 /** ISO [year, week]: Dec 29-31 can belong to week 1 of the next ISO year. */
 function isoWeekParts(date: Date): [number, number] {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   const dayNum = d.getUTCDay() || 7;
   d.setUTCDate(d.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
@@ -514,7 +516,7 @@ export function quarterlyReturns(
   return groupReturns(
     validated,
     dates,
-    (d) => `${d.getFullYear()}-Q${Math.floor(d.getMonth() / 3) + 1}`,
+    (d) => `${d.getUTCFullYear()}-Q${Math.floor(d.getUTCMonth() / 3) + 1}`,
     compounded
   );
 }
@@ -615,8 +617,8 @@ export function periodReturns(
   }
 
   const referenceDate = options.referenceDate || dates[dates.length - 1];
-  const refYear = referenceDate.getFullYear();
-  const refMonth = referenceDate.getMonth();
+  const refYear = referenceDate.getUTCFullYear();
+  const refMonth = referenceDate.getUTCMonth();
   const refQuarter = Math.floor(refMonth / 3);
   const refWeek = isoWeekKey(referenceDate);
 
@@ -631,12 +633,12 @@ export function periodReturns(
     if (d > referenceDate) continue;
 
     // YTD: same year
-    if (d.getFullYear() === refYear) {
+    if (d.getUTCFullYear() === refYear) {
       ytdReturns.push(validated[i]);
     }
 
     // MTD: same year and month
-    if (d.getFullYear() === refYear && d.getMonth() === refMonth) {
+    if (d.getUTCFullYear() === refYear && d.getUTCMonth() === refMonth) {
       mtdReturns.push(validated[i]);
     }
 
@@ -646,7 +648,7 @@ export function periodReturns(
     }
 
     // QTD: same year and quarter
-    if (d.getFullYear() === refYear && Math.floor(d.getMonth() / 3) === refQuarter) {
+    if (d.getUTCFullYear() === refYear && Math.floor(d.getUTCMonth() / 3) === refQuarter) {
       qtdReturns.push(validated[i]);
     }
   }
@@ -709,12 +711,185 @@ export function monthlyReturnsMatrix(
   const yearsSet = new Set<number>();
 
   for (let i = 0; i < dates.length; i++) {
-    monthsSet.add(dates[i].getMonth() + 1);
-    yearsSet.add(dates[i].getFullYear());
+    monthsSet.add(dates[i].getUTCMonth() + 1);
+    yearsSet.add(dates[i].getUTCFullYear());
   }
 
   const months = Array.from(monthsSet).sort((a, b) => a - b);
   const years = Array.from(yearsSet).sort((a, b) => a - b);
 
   return { months, years, data };
+}
+
+/**
+ * Calendar-month, quarter and year summary from {@link periodStats}.
+ */
+export interface PeriodStatsResult {
+  /** Geometric mean of the monthly returns, `prod(1 + r)^(1/n) - 1`. */
+  expectedMonth: number;
+  /** Geometric mean of the yearly returns. */
+  expectedYear: number;
+  bestMonth: number;
+  worstMonth: number;
+  bestYear: number;
+  worstYear: number;
+  /** Mean of the rising months. */
+  avgUpMonth: number;
+  /** Mean of the falling months. */
+  avgDownMonth: number;
+  /** Rising months over months with a non-zero return. */
+  monthWinRate: number;
+  /** Rising quarters over all quarters. */
+  quarterWinRate: number;
+  /** Rising years over all years. */
+  yearWinRate: number;
+  /** Bias-corrected skewness of the monthly returns; NaN below 3 months or with no dispersion. */
+  monthSkew: number;
+  /** Bias-corrected excess kurtosis of the monthly returns; NaN below 4 months or with no dispersion. */
+  monthKurtosis: number;
+}
+
+/**
+ * Summarise calendar-month, quarter and year returns.
+ *
+ * Each return is compounded into the calendar month, quarter and year of its
+ * (UTC) date; partial first and last periods are kept. NaN returns are dropped
+ * with their dates. Statistics over no periods are 0.
+ *
+ * @param returns - Period returns.
+ * @param dates - The date of each return.
+ * @returns Expected (geometric), best and worst month and year, average up and
+ *   down month, monthly / quarterly / yearly win rates, and monthly skewness and
+ *   kurtosis.
+ * @throws Error if returns and dates have different lengths.
+ *
+ * @example
+ * ```ts
+ * const dates = [new Date('2024-01-31'), new Date('2024-02-29'), new Date('2024-03-29')];
+ * const s = periodStats([0.02, -0.01, 0], dates);
+ * // s.bestMonth = 0.02, s.monthWinRate = 0.5 (flat March left out), s.quarterWinRate = 1
+ * ```
+ */
+export function periodStats(returns: number[], dates: Date[]): PeriodStatsResult {
+  const m = Array.from(monthlyReturns(returns, dates).values());
+  const q = Array.from(quarterlyReturns(returns, dates).values());
+  const y = Array.from(yearlyReturns(returns, dates).values());
+  const shareUp = (x: number[]): number =>
+    x.length ? x.filter((v) => v > 0).length / x.length : 0;
+  const dispersed = std(m, 1) > 0; // std is 0 below 2 values
+  return {
+    expectedMonth: geometricMean(m),
+    expectedYear: geometricMean(y),
+    bestMonth: m.length ? iterMax(m) : 0,
+    worstMonth: m.length ? iterMin(m) : 0,
+    bestYear: y.length ? iterMax(y) : 0,
+    worstYear: y.length ? iterMin(y) : 0,
+    avgUpMonth: mean(m.filter((v) => v > 0)),
+    avgDownMonth: mean(m.filter((v) => v < 0)),
+    monthWinRate: shareUp(m.filter((v) => v !== 0)),
+    quarterWinRate: shareUp(q),
+    yearWinRate: shareUp(y),
+    monthSkew: m.length >= 3 && dispersed ? skewness(m) : NaN,
+    monthKurtosis: m.length >= 4 && dispersed ? kurtosis(m) : NaN,
+  };
+}
+
+/**
+ * Compounded returns over trailing calendar windows, from {@link trailingReturns}.
+ * `y3`, `y5` and `y10` are annualised.
+ */
+export interface TrailingReturns {
+  mtd: number;
+  ytd: number;
+  m3: number;
+  m6: number;
+  y1: number;
+  y3: number;
+  y5: number;
+  y10: number;
+}
+
+const DAY_MS = 86400000;
+
+/** Days since 1970-01-01 of the UTC calendar day of a timestamp (time of day dropped). */
+const utcDay = (ms: number): number => Math.floor(ms / DAY_MS);
+
+/** The UTC day `months` calendar months before y-m-d (m 0-based), clamped to the month's last day. */
+function minusMonths(y: number, m: number, d: number, months: number): number {
+  const total = y * 12 + m - months;
+  const year = Math.floor(total / 12);
+  const month = total - year * 12;
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return utcDay(Date.UTC(year, month, Math.min(d, last)));
+}
+
+/**
+ * Compounded returns over trailing calendar windows ending on the last date.
+ *
+ * Each window compounds the returns dated strictly after its base date, up to
+ * and including the last date `end`. Base dates: mtd, the last day of the
+ * previous month; ytd, December 31 of the previous year; m3 / m6, `end` minus 3 /
+ * 6 calendar months; y1 / y3 / y5 / y10, `end` minus 1 / 3 / 5 / 10 years.
+ * Shifting by months clamps to the month's last day (May 31 minus 3 months is
+ * Feb 29 in a leap year; Feb 29 minus 1 year is Feb 28). Dates are UTC calendar
+ * days; NaN returns are dropped with their dates.
+ *
+ * `y3`, `y5` and `y10` are annualised, `(1 + r)^(1 / years) - 1`, and NaN when
+ * wealth ends below zero. A fixed window (m3 to y10) is NaN when the history
+ * starts after its base date; mtd and ytd are never NaN (0 with no returns in
+ * the window). All are NaN when there are no returns.
+ *
+ * @param returns - Period returns.
+ * @param dates - The date of each return.
+ * @param options.asOf - Use only returns dated on or before this day; the
+ *   windows end on the last of those dates.
+ * @returns `{ mtd, ytd, m3, m6, y1, y3, y5, y10 }`.
+ * @throws Error if returns and dates have different lengths.
+ *
+ * @example
+ * ```ts
+ * const dates = [new Date('2023-12-29'), new Date('2024-01-02'), new Date('2024-02-01')];
+ * trailingReturns([0.05, 0.01, 0.02], dates);
+ * // { mtd: 0.02, ytd: 0.0302, m3: NaN, ... }
+ * ```
+ */
+export function trailingReturns(
+  returns: number[],
+  dates: Date[],
+  options: { asOf?: Date } = {}
+): TrailingReturns {
+  const [r, d] = alignDates(returns, dates);
+  const days = d.map((x) => utcDay(x.getTime()));
+  const cutoff = options.asOf ? utcDay(options.asOf.getTime()) : Infinity;
+  let n = days.length;
+  while (n > 0 && days[n - 1] > cutoff) n--;
+  if (n === 0) {
+    return { mtd: NaN, ytd: NaN, m3: NaN, m6: NaN, y1: NaN, y3: NaN, y5: NaN, y10: NaN };
+  }
+
+  const end = d[n - 1];
+  const [y, m, dd] = [end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()];
+  const windows: [keyof TrailingReturns, number, number][] = [
+    // [key, base day, years to annualise over (0: not annualised)]
+    ['mtd', utcDay(Date.UTC(y, m, 0)), 0],
+    ['ytd', utcDay(Date.UTC(y - 1, 11, 31)), 0],
+    ['m3', minusMonths(y, m, dd, 3), 0],
+    ['m6', minusMonths(y, m, dd, 6), 0],
+    ['y1', minusMonths(y, m, dd, 12), 0],
+    ['y3', minusMonths(y, m, dd, 36), 3],
+    ['y5', minusMonths(y, m, dd, 60), 5],
+    ['y10', minusMonths(y, m, dd, 120), 10],
+  ];
+  const result = {} as TrailingReturns;
+  for (const [key, base, years] of windows) {
+    if (key !== 'mtd' && key !== 'ytd' && days[0] > base) {
+      result[key] = NaN;
+      continue;
+    }
+    let growth = 1;
+    for (let i = 0; i < n; i++) if (days[i] > base) growth *= 1 + r[i];
+    if (years === 0) result[key] = growth - 1;
+    else result[key] = growth >= 0 ? growth ** (1 / years) - 1 : NaN; // negative wealth: no real rate
+  }
+  return result;
 }

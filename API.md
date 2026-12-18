@@ -529,6 +529,24 @@ function averageRecoveryTime(returns: number[]): number
 ```
 Average recovery duration across recovered episodes.
 
+### drawdownStats
+
+```typescript
+function drawdownStats(returns: number[]): DrawdownStats
+
+interface DrawdownStats {
+  maxDd: number;          // deepest episode (<= 0), 0 when there is none
+  maxDdDays: number;      // its duration (the first one on a tie)
+  longestDdDays: number;  // longest duration of any episode
+  avgDd: number;          // mean depth, the open episode included
+  avgDdDays: number;      // mean duration, the open episode included
+  currentDd: number;      // final wealth / running peak - 1
+  currentDdDays: number;  // duration of the open episode, 0 when there is none
+  episodes: number;       // episode count, the open one included
+}
+```
+Summarises every drawdown episode. An episode starts at a peak in wealth (starting capital 1.0 included) and ends on the first period whose wealth is strictly above that peak, so returning exactly to the peak does not end it. Its duration counts the periods after the peak and before the recovery: flat periods at the peak before the fall count, the recovery period does not, and an open episode counts every period after its peak. Durations are periods, not calendar days. Wealth at or below zero is ruin (-1). NaN returns are dropped.
+
 ---
 
 ## Performance Metrics
@@ -1059,7 +1077,7 @@ function histogram(
 ```
 Generates a histogram for the distribution of returns. Default bins=50.
 
-**Dated functions** (`yearlyReturns`, `monthlyReturns`, `weeklyReturns`, `quarterlyReturns`, `distribution`, `periodReturns`, `monthlyReturnsMatrix`) throw if `returns` and `dates` differ in length, drop NaN returns together with their dates, and sort by date before grouping, so unsorted input gives the same result as sorted input.
+**Dated functions** (`yearlyReturns`, `monthlyReturns`, `weeklyReturns`, `quarterlyReturns`, `distribution`, `periodReturns`, `monthlyReturnsMatrix`, `periodStats`, `trailingReturns`) throw if `returns` and `dates` differ in length, drop NaN returns together with their dates, and sort by date before grouping, so unsorted input gives the same result as sorted input. Each date falls in the period of its UTC calendar day: `new Date('2024-01-31')` is in January in every time zone.
 
 ### yearlyReturns
 
@@ -1137,6 +1155,36 @@ function monthlyReturnsMatrix(
 ): MonthlyReturnsMatrix
 ```
 Matrix with months as rows, years as columns.
+
+### periodStats
+
+```typescript
+function periodStats(returns: number[], dates: Date[]): PeriodStatsResult
+
+interface PeriodStatsResult {
+  expectedMonth: number;  expectedYear: number;   // geometric mean, prod(1 + r)^(1/n) - 1
+  bestMonth: number;      worstMonth: number;
+  bestYear: number;       worstYear: number;
+  avgUpMonth: number;     avgDownMonth: number;   // mean of the rising / falling months
+  monthWinRate: number;   // rising months / months with a non-zero return
+  quarterWinRate: number; // rising quarters / all quarters
+  yearWinRate: number;    // rising years / all years
+  monthSkew: number;      // bias-corrected; NaN below 3 months or with no dispersion
+  monthKurtosis: number;  // bias-corrected excess; NaN below 4 months or with no dispersion
+}
+```
+Summarises calendar-month, quarter and year returns. Each return is compounded into the month, quarter and year of its date; partial first and last periods are kept. Statistics over no periods are 0.
+
+### trailingReturns
+
+```typescript
+function trailingReturns(
+  returns: number[],
+  dates: Date[],
+  options?: { asOf?: Date }
+): TrailingReturns  // { mtd, ytd, m3, m6, y1, y3, y5, y10 }
+```
+Compounded returns over trailing calendar windows ending on the last date `end`. Each window compounds the returns dated strictly after its base date: mtd, the last day of the previous month; ytd, December 31 of the previous year; m3 / m6, `end` minus 3 / 6 months; y1 / y3 / y5 / y10, `end` minus 1 / 3 / 5 / 10 years. Shifting clamps to the month's last day (May 31 minus 3 months is Feb 29 in a leap year; Feb 29 minus 1 year is Feb 28). `y3`, `y5` and `y10` are annualised, `(1 + r)^(1/years) - 1`, and NaN when wealth ends below zero. A fixed window (m3 to y10) is NaN when the history starts after its base date; mtd and ytd are never NaN. All are NaN with no returns. `asOf` keeps only returns dated on or before that day.
 
 ---
 
