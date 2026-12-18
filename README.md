@@ -39,6 +39,7 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`
 - **Rolling**: `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks`
 - **Timeseries**: `cumulativeReturns`, `yearlyReturns`, `monthlyReturns`, `histogram`, `periodReturns`
+- **Indicators** (on prices): `currentPrice`, `sma`, `ema`, `rsi`, `cumulativeReturn`, `windowMaxDrawdown`, `currentDrawdown`, `stdDevReturn`, `movingAverageReturn`
 
 ### Portfolio Optimization
 - **Allocation**: Equal weight, inverse volatility, risk parity, Hierarchical Risk Parity (HRP)

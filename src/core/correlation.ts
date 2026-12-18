@@ -5,7 +5,7 @@
  */
 
 import { mean, std, sum } from './utils';
-import { validateReturns, validateBenchmarkMatch } from './validation';
+import { alignPair } from './validation';
 
 /**
  * Calculate Pearson correlation coefficient.
@@ -22,9 +22,7 @@ import { validateReturns, validateBenchmarkMatch } from './validation';
  * ```
  */
 export function correlation(x: number[], y: number[]): number {
-  const validatedX = validateReturns(x, { allowEmpty: true });
-  const validatedY = validateReturns(y, { allowEmpty: true });
-  validateBenchmarkMatch(validatedX, validatedY);
+  const [validatedX, validatedY] = alignPair(x, y, { allowEmpty: true });
 
   if (validatedX.length < 2) {
     return 0.0;
@@ -67,9 +65,7 @@ export function correlation(x: number[], y: number[]): number {
  * ```
  */
 export function covariance(x: number[], y: number[], ddof: number = 1): number {
-  const validatedX = validateReturns(x, { allowEmpty: true });
-  const validatedY = validateReturns(y, { allowEmpty: true });
-  validateBenchmarkMatch(validatedX, validatedY);
+  const [validatedX, validatedY] = alignPair(x, y, { allowEmpty: true });
 
   if (validatedX.length <= ddof) {
     return 0.0;
@@ -110,9 +106,7 @@ export function downsideCorrelation(
   returns2: number[],
   options: { threshold?: number } = {}
 ): number {
-  const validated1 = validateReturns(returns1, { allowEmpty: true });
-  const validated2 = validateReturns(returns2, { allowEmpty: true });
-  validateBenchmarkMatch(validated1, validated2);
+  const [validated1, validated2] = alignPair(returns1, returns2, { allowEmpty: true });
 
   const { threshold = 0.0 } = options;
 
@@ -158,9 +152,7 @@ export function upsideCorrelation(
   returns2: number[],
   options: { threshold?: number } = {}
 ): number {
-  const validated1 = validateReturns(returns1, { allowEmpty: true });
-  const validated2 = validateReturns(returns2, { allowEmpty: true });
-  validateBenchmarkMatch(validated1, validated2);
+  const [validated1, validated2] = alignPair(returns1, returns2, { allowEmpty: true });
 
   const { threshold = 0.0 } = options;
 
@@ -202,9 +194,7 @@ export function rollingCorrelation(
   y: number[],
   windowSize: number
 ): number[] {
-  const validatedX = validateReturns(x, { allowEmpty: true });
-  const validatedY = validateReturns(y, { allowEmpty: true });
-  validateBenchmarkMatch(validatedX, validatedY);
+  const [validatedX, validatedY] = alignPair(x, y, { allowEmpty: true });
 
   const result: number[] = new Array(validatedX.length).fill(NaN);
 

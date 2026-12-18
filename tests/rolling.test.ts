@@ -80,10 +80,10 @@ describe('Rolling Metrics', () => {
 
   // Edge cases
   describe('Edge cases', () => {
-    it('returns empty for insufficient data', () => {
+    it('returns all-NaN of input length for insufficient data', () => {
       const short = [0.01, 0.02, 0.03];
-      expect(rollingVolatility(short, { rollingPeriod: 126 })).toEqual([]);
-      expect(rollingSharpe(short, { rollingPeriod: 126 })).toEqual([]);
+      expect(rollingVolatility(short, { rollingPeriod: 126 })).toEqual([NaN, NaN, NaN]);
+      expect(rollingSharpe(short, { rollingPeriod: 126 })).toEqual([NaN, NaN, NaN]);
     });
 
     it('returns correct length', () => {

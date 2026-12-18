@@ -215,5 +215,64 @@ def main():
     print(f"  - expected/timeseries.json ({len(timeseries_expected)} metrics)")
 
 
+def generate_indicators(output_dir: Path) -> None:
+    """Write expected/indicators.json from nanuquant.indicators (reads inputs.json)."""
+    from nanuquant import indicators as ind
+
+    rets = json.loads((output_dir.parent / "inputs.json").read_text())["returns"]
+    market = (100.0 * np.cumprod(1.0 + np.asarray(rets))).tolist()
+    nan = float("nan")
+    # Leading gap, interior gaps, a zero and a negative print, and a flat window.
+    synthetic = [nan, nan, 10.0, 10.5, 10.2, nan, 10.8, 11.0, 0.0, 11.2, 11.2, 11.2, 11.2,
+                 11.2, 10.9, -1.0, 10.5, 10.7, nan, nan, 10.1, 10.4, 10.9, 11.5, 11.3]
+    series = {"market": market, "synthetic": synthetic}
+
+    # (ts name, python fn, period or None, ts options, python kwargs)
+    specs = [("currentPrice", ind.current_price, None, {}, {})]
+    for n in (1, 2, 5, 14, 50):
+        specs += [
+            ("sma", ind.sma, n, {}, {}),
+            ("ema", ind.ema, n, {}, {}),
+            ("ema", ind.ema, n, {"adjust": True}, {"adjust": True}),
+            ("rsi", ind.rsi, n, {}, {}),
+            ("rsi", ind.rsi, n, {"seed": "zero"}, {"seed": "zero"}),
+            ("rsi", ind.rsi, n, {"seed": "first_change"}, {"seed": "first_change"}),
+            ("cumulativeReturn", ind.cumulative_return, n, {}, {}),
+            ("cumulativeReturn", ind.cumulative_return, n, {"percent": True}, {"percent": True}),
+            ("windowMaxDrawdown", ind.max_drawdown, n, {}, {}),
+            ("windowMaxDrawdown", ind.max_drawdown, n, {"percent": True}, {"percent": True}),
+            ("currentDrawdown", ind.current_drawdown, n, {}, {}),
+            ("currentDrawdown", ind.current_drawdown, n, {"percent": True}, {"percent": True}),
+            ("stdDevReturn", ind.std_dev_return, n, {}, {}),
+            ("stdDevReturn", ind.std_dev_return, n, {"percent": True}, {"percent": True}),
+            ("stdDevReturn", ind.std_dev_return, n, {"annualize": True}, {"annualize": True}),
+            ("stdDevReturn", ind.std_dev_return, n,
+             {"annualize": True, "periodsPerYear": 365, "percent": True},
+             {"annualize": True, "periods_per_year": 365, "percent": True}),
+            ("movingAverageReturn", ind.moving_average_return, n, {}, {}),
+            ("movingAverageReturn", ind.moving_average_return, n, {"percent": True}, {"percent": True}),
+        ]
+    specs += [
+        ("currentDrawdown", ind.current_drawdown, None, {}, {}),
+        ("currentDrawdown", ind.current_drawdown, None, {"percent": True}, {"percent": True}),
+    ]
+
+    cases = []
+    for name, data in series.items():
+        s = pl.Series("x", data, dtype=pl.Float64)
+        for ts_name, fn, n, ts_opts, py_kwargs in specs:
+            out = fn(s, n, **py_kwargs) if n is not None else fn(s, **py_kwargs)
+            cases.append({"fn": ts_name, "series": name, "period": n, "options": ts_opts,
+                          "expected": to_json_safe(out)})
+
+    with open(output_dir / "indicators.json", "w") as f:
+        json.dump({"series": to_json_safe(series), "cases": cases}, f, indent=2)
+    print(f"  - expected/indicators.json ({len(cases)} cases)")
+
+
 if __name__ == "__main__":
-    main()
+    if "--indicators-only" in sys.argv:
+        generate_indicators(Path(__file__).parent / "expected")
+    else:
+        main()
+        generate_indicators(Path(__file__).parent / "expected")

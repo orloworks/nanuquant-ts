@@ -84,36 +84,35 @@ export function kurtosis(returns: number[]): number {
 }
 
 /**
- * Calculate expected return (mean).
+ * Calculate expected return: the geometric mean return per period (QuantStats).
  *
  * @param returns - Period returns.
- * @returns Expected (mean) return.
+ * @returns Geometric mean return per period (see {@link geometricMean}).
  *
  * @example
  * ```ts
  * const returns = [0.01, 0.02, -0.01, 0.03];
- * expectedReturn(returns); // 0.0125
+ * expectedReturn(returns); // ~0.0124
  * ```
  */
 export function expectedReturn(returns: number[]): number {
-  const validated = validateReturns(returns, { allowEmpty: true });
-  if (validated.length === 0) {
-    return 0.0;
-  }
-
-  return mean(validated);
+  return geometricMean(returns);
 }
 
 /**
  * Calculate geometric mean of returns.
  *
+ * Computed from the mean log growth, so a long series neither underflows to a
+ * spurious total loss nor overflows to Infinity.
+ *
  * @param returns - Period returns.
- * @returns Geometric mean return per period.
+ * @returns Geometric mean return per period; -1 after a total loss, NaN when
+ *   wealth ends below zero.
  *
  * @example
  * ```ts
  * const returns = [0.01, 0.02, -0.01, 0.03];
- * geometricMean(returns); // ~0.0123
+ * geometricMean(returns); // ~0.0124
  * ```
  */
 export function geometricMean(returns: number[]): number {
@@ -122,30 +121,32 @@ export function geometricMean(returns: number[]): number {
     return 0.0;
   }
 
-  const n = validated.length;
-
-  // Calculate product of (1 + returns)
-  const product = validated.reduce((acc, r) => acc * (1 + r), 1);
-
-  if (product <= 0) {
-    return 0.0;
+  let negatives = 0;
+  let logSum = 0;
+  for (const r of validated) {
+    const growth = 1 + r;
+    if (growth === 0) return -1.0; // total loss
+    if (growth < 0) negatives++;
+    logSum += Math.log(Math.abs(growth));
   }
+  // Wealth below zero has no real geometric mean.
+  if (negatives % 2 === 1) return NaN;
 
-  return Math.pow(product, 1.0 / n) - 1;
+  return Math.expm1(logSum / validated.length);
 }
 
 /**
- * Calculate ratio of outlier wins to mean win.
+ * Calculate the outlier win ratio (QuantStats definition).
  *
  * @param returns - Period returns.
  * @param options - Optional parameters.
- * @param options.q - Quantile threshold for outliers. Default: 0.99.
- * @returns Ratio of outlier wins (above quantile) to average win.
+ * @param options.q - Upper quantile of all returns. Default: 0.99.
+ * @returns The q-quantile of all returns divided by the mean non-negative return.
  *
  * @example
  * ```ts
  * const returns = [0.01, 0.02, 0.03, 0.10, -0.01];
- * outlierWinRatio(returns, { q: 0.95 }); // ~2.5
+ * outlierWinRatio(returns, { q: 0.95 });
  * ```
  */
 export function outlierWinRatio(
@@ -153,45 +154,29 @@ export function outlierWinRatio(
   options: { q?: number } = {}
 ): number {
   const validated = validateReturns(returns, { allowEmpty: true });
-  if (validated.length === 0) {
+  const up = filter(validated, (r) => r >= 0);
+  if (up.length === 0) {
     return 0.0;
   }
 
   const { q = 0.99 } = options;
-
-  const wins = filter(validated, (r) => r > 0);
-  if (wins.length === 0) {
-    return 0.0;
-  }
-
-  const meanWin = mean(wins);
-  if (meanWin === 0) {
-    return 0.0;
-  }
-
-  const threshold = quantile(wins, q);
-  const outliers = filter(wins, (r) => r >= threshold);
-
-  if (outliers.length === 0) {
-    return 0.0;
-  }
-
-  const meanOutlier = mean(outliers);
-  return meanOutlier / meanWin;
+  const meanUp = mean(up);
+  return meanUp === 0 ? 0.0 : quantile(validated, q) / meanUp;
 }
 
 /**
- * Calculate ratio of outlier losses to mean loss.
+ * Calculate the outlier loss ratio (QuantStats definition).
  *
  * @param returns - Period returns.
  * @param options - Optional parameters.
- * @param options.q - Quantile threshold for outliers. Default: 0.99.
- * @returns Ratio of outlier losses (absolute) to absolute average loss.
+ * @param options.q - Lower quantile of all returns. Default: 0.01.
+ * @returns The q-quantile of all returns divided by the mean negative return
+ *   (both negative, so the ratio is positive).
  *
  * @example
  * ```ts
  * const returns = [0.01, -0.02, -0.03, -0.15, 0.02];
- * outlierLossRatio(returns, { q: 0.95 }); // ~2.0
+ * outlierLossRatio(returns, { q: 0.05 });
  * ```
  */
 export function outlierLossRatio(
@@ -199,31 +184,13 @@ export function outlierLossRatio(
   options: { q?: number } = {}
 ): number {
   const validated = validateReturns(returns, { allowEmpty: true });
-  if (validated.length === 0) {
+  const down = filter(validated, (r) => r < 0);
+  if (down.length === 0) {
     return 0.0;
   }
 
-  const { q = 0.99 } = options;
-
-  const losses = filter(validated, (r) => r < 0).map(Math.abs);
-  if (losses.length === 0) {
-    return 0.0;
-  }
-
-  const meanLoss = mean(losses);
-  if (meanLoss === 0) {
-    return 0.0;
-  }
-
-  const threshold = quantile(losses, q);
-  const outliers = filter(losses, (r) => r >= threshold);
-
-  if (outliers.length === 0) {
-    return 0.0;
-  }
-
-  const meanOutlier = mean(outliers);
-  return meanOutlier / meanLoss;
+  const { q = 0.01 } = options;
+  return quantile(validated, q) / mean(down);
 }
 
 /**

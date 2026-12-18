@@ -11,8 +11,6 @@ import {
   mean,
   std,
   sum,
-  cumProd,
-  cumMax,
   min as arrayMin,
   quantile,
   filter,
@@ -147,32 +145,38 @@ export function cvar(
 /**
  * Convert returns to drawdown series.
  *
+ * Drawdown at t = wealth[t] / peak[t] - 1, where the peak is the running maximum
+ * of wealth starting from the starting capital (1.0), so a loss from the first
+ * period is a drawdown. (QuantStats starts the peak at the first period's wealth.)
+ * The output has the input's length: a missing (NaN) return gives NaN and
+ * compounding carries on past it. Wealth at or below zero is ruin: -1 from then on.
+ *
  * @param returns - Period returns.
- * @returns Drawdown series (always negative or zero values).
+ * @returns Drawdown series (always negative or zero values, NaN where input is NaN).
  *
  * @example
  * ```ts
  * const returns = [0.10, -0.05, 0.02, -0.08];
  * toDrawdownSeries(returns);
- * // [0, -0.0454..., -0.0272..., -0.1054...]
+ * // [0, -0.05, -0.031, -0.10852]
  * ```
  */
 export function toDrawdownSeries(returns: number[]): number[] {
-  const validated = validateReturns(returns, { allowEmpty: true });
-  if (validated.length === 0) {
-    return [];
-  }
+  validateReturns(returns, { allowEmpty: true, dropNaN: false });
 
-  // Calculate cumulative wealth (1 + cumulative return)
-  const cumulative = cumProd(validated);
-
-  // Running maximum
-  const runningMax = cumMax(cumulative);
-
-  // Drawdown as percentage from peak
   const drawdown: number[] = [];
-  for (let i = 0; i < cumulative.length; i++) {
-    drawdown.push((cumulative[i] - runningMax[i]) / runningMax[i]);
+  let wealth = 1.0;
+  let peak = 1.0;
+  let ruined = false;
+  for (const r of returns) {
+    if (Number.isNaN(r)) {
+      drawdown.push(ruined ? -1.0 : NaN);
+      continue;
+    }
+    wealth *= 1 + r;
+    if (wealth <= 0) ruined = true;
+    if (wealth > peak) peak = wealth;
+    drawdown.push(ruined ? -1.0 : wealth / peak - 1.0);
   }
 
   return drawdown;
@@ -425,7 +429,7 @@ export function cornishFisherVar(
  * A single drawdown episode from peak to recovery.
  */
 export interface DrawdownEpisode {
-  /** Index where the drawdown began (the peak). */
+  /** Index of the peak the drawdown fell from; -1 when that peak is the starting capital. */
   peakIndex: number;
   /** Index of the maximum drawdown depth within this episode. */
   troughIndex: number;
@@ -444,8 +448,11 @@ export interface DrawdownEpisode {
 /**
  * Decompose the return series into individual drawdown episodes.
  *
- * Each episode tracks peak, trough, recovery, depth, and durations.
- * An unrecovered drawdown (still in drawdown at end of series) has
+ * Each episode tracks peak, trough, recovery, depth, and durations. Indices are
+ * positions in the input (missing returns included); durations count observed
+ * periods only, so a gap inside an episode doesn't lengthen it. An episode that starts with
+ * the first period has peakIndex=-1: its peak is the starting capital. An
+ * unrecovered drawdown (still in drawdown at end of series) has
  * recoveryIndex=-1, recoveryDuration=-1, totalDuration=-1.
  *
  * @param returns - Period returns.
@@ -459,71 +466,43 @@ export interface DrawdownEpisode {
  * ```
  */
 export function drawdownDetails(returns: number[]): DrawdownEpisode[] {
-  const validated = validateReturns(returns, { allowEmpty: true });
-  if (validated.length === 0) {
-    return [];
-  }
+  const dd = toDrawdownSeries(returns);
+  // Episodes are found on observed periods (ordinals); durations count observed
+  // periods only, and indices are mapped back to input positions at the end.
+  const pos: number[] = [];
+  const spans: { peak: number; trough: number; recovery: number; depth: number }[] = [];
+  let current: (typeof spans)[number] | null = null;
 
-  const cumulative = cumProd(validated);
-  const episodes: DrawdownEpisode[] = [];
+  for (let i = 0; i < dd.length; i++) {
+    const value = dd[i];
+    if (Number.isNaN(value)) continue;
+    const k = pos.push(i) - 1;
 
-  let peakIdx = 0;
-  let peakValue = cumulative[0];
-  let inDrawdown = false;
-  let currentTroughIdx = 0;
-  let currentTroughValue = Infinity;
-  let currentPeakIdx = 0;
-
-  for (let i = 0; i < cumulative.length; i++) {
-    const value = cumulative[i];
-
-    if (value >= peakValue) {
-      // New peak or recovery
-      if (inDrawdown) {
-        // Close the current episode — recovered
-        episodes.push({
-          peakIndex: currentPeakIdx,
-          troughIndex: currentTroughIdx,
-          recoveryIndex: i,
-          depth: (currentTroughValue - cumulative[currentPeakIdx]) / cumulative[currentPeakIdx],
-          drawdownDuration: currentTroughIdx - currentPeakIdx,
-          recoveryDuration: i - currentTroughIdx,
-          totalDuration: i - currentPeakIdx,
-        });
-        inDrawdown = false;
+    if (value < 0) {
+      if (current === null) {
+        current = { peak: k - 1, trough: k, recovery: -1, depth: value }; // peak -1: starting capital
+      } else if (value < current.depth) {
+        current.trough = k;
+        current.depth = value;
       }
-      peakIdx = i;
-      peakValue = value;
-    } else {
-      // In drawdown
-      if (!inDrawdown) {
-        // Start a new episode
-        inDrawdown = true;
-        currentPeakIdx = peakIdx;
-        currentTroughIdx = i;
-        currentTroughValue = value;
-      }
-      if (value < currentTroughValue) {
-        currentTroughIdx = i;
-        currentTroughValue = value;
-      }
+    } else if (current !== null) {
+      current.recovery = k;
+      spans.push(current);
+      current = null;
     }
   }
+  if (current !== null) spans.push(current);
 
-  // Handle unrecovered drawdown at end of series
-  if (inDrawdown) {
-    episodes.push({
-      peakIndex: currentPeakIdx,
-      troughIndex: currentTroughIdx,
-      recoveryIndex: -1,
-      depth: (currentTroughValue - cumulative[currentPeakIdx]) / cumulative[currentPeakIdx],
-      drawdownDuration: currentTroughIdx - currentPeakIdx,
-      recoveryDuration: -1,
-      totalDuration: -1,
-    });
-  }
-
-  return episodes;
+  const at = (k: number): number => (k < 0 ? -1 : pos[k]);
+  return spans.map((e) => ({
+    peakIndex: at(e.peak),
+    troughIndex: at(e.trough),
+    recoveryIndex: at(e.recovery),
+    depth: e.depth,
+    drawdownDuration: e.trough - e.peak,
+    recoveryDuration: e.recovery < 0 ? -1 : e.recovery - e.trough,
+    totalDuration: e.recovery < 0 ? -1 : e.recovery - e.peak,
+  }));
 }
 
 /**

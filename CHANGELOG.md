@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.0.0
+
+Brings the port in line with Python nanuquant's correctness fixes. Several results change; see Breaking.
+
+### Breaking
+- Drawdowns are measured from starting capital 1.0: a loss in the first period is a drawdown. Once wealth hits zero or below, the drawdown stays at -1. `toDrawdownSeries` is positional (NaN where the input is NaN).
+- `drawdownDetails`: `peakIndex` is -1 when the episode falls from the starting capital. Durations count observed periods only.
+- Rolling metrics default to the config's `periodsPerYear` (252, was 365); pass `periodsPerYear: 365` to match QuantStats. They are positional: a window with a missing value is NaN, and a series shorter than the window returns all NaN (was empty/partial).
+- `winRate` and `avgReturn` exclude zero returns by default (`excludeZeros: false` restores the old behaviour).
+- `kellyCriterion` uses the QuantStats formula from `winRate` and `payoffRatio`: -Infinity with no wins, the win rate with no losses, 0 when every return is 0.
+- `expectedReturn` is the geometric mean. `geometricMean` is computed in log space: -1 after a total loss, NaN when wealth goes negative.
+- `outlierWinRatio` / `outlierLossRatio` use the QuantStats definition (a quantile of all returns over the mean up/down return); the loss default is q=0.01.
+- Paired metrics (`greeks`, `informationRatio`, `rSquared`, `treynorRatio`, `benchmarkCorrelation`, `correlation`, `covariance`, up/downside correlation, `rollingCorrelation`) use only rows where both series are present.
+- Dated tables (`yearlyReturns`, `monthlyReturns`, `weeklyReturns`, `quarterlyReturns`, `distribution`, `periodReturns`, `monthlyReturnsMatrix`) drop missing returns with their dates and sort by date. They throw if returns and dates differ in length. Weeks use ISO week-years.
+- `cumulativeReturns` is positional: NaN at missing positions, and compounding continues past them.
+
+### Added
+- Price indicators: `currentPrice`, `sma`, `ema`, `rsi`, `cumulativeReturn`, `windowMaxDrawdown`, `currentDrawdown`, `stdDevReturn`, `movingAverageReturn`.
+- `alignPair` validation helper.
+
 ## 1.0.0
 
 Initial public release.

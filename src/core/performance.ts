@@ -6,7 +6,7 @@
 
 import { getConfig } from '../config';
 import { Greeks } from '../types';
-import { comp, cagr, profitFactor } from './returns';
+import { comp, cagr, profitFactor, payoffRatio, winRate } from './returns';
 import { maxDrawdown, ulcerIndex } from './risk';
 import {
   getAnnualizationFactor,
@@ -17,7 +17,7 @@ import {
   filter,
   quantile,
 } from './utils';
-import { validateReturns, validateBenchmarkMatch } from './validation';
+import { validateReturns, alignPair } from './validation';
 
 /**
  * Calculate the Sharpe ratio.
@@ -298,54 +298,37 @@ export function ulcerPerformanceIndex(
 }
 
 /**
- * Calculate Kelly criterion (optimal bet sizing).
+ * Calculate the Kelly criterion (optimal fraction of capital to risk).
+ *
+ * Matches QuantStats: `(R * W - (1 - W)) / R`, where W is {@link winRate}
+ * (zero periods excluded) and R is {@link payoffRatio}.
  *
  * @param returns - Period returns.
- * @returns Optimal fraction of capital to risk per trade.
+ * @returns Kelly fraction. With no losing periods this is the win rate; with no
+ *   winning periods it is -Infinity; with no non-zero periods it is 0.
  *
  * @example
  * ```ts
- * const returns = [0.02, -0.01, 0.03, -0.01, 0.02];
- * kellyCriterion(returns); // ~0.40
+ * kellyCriterion([0.02, -0.01, 0.03, -0.01, 0.01]); // 0.4
  * ```
  */
 export function kellyCriterion(returns: number[]): number {
   const validated = validateReturns(returns, { allowEmpty: true });
-  if (validated.length === 0) {
+  // No non-zero period (e.g. fully in cash): no edge, don't bet.
+  if (validated.every((r) => r === 0)) {
     return 0.0;
   }
 
-  // Win rate
-  const wins = filter(validated, (r) => r > 0);
-  const losses = filter(validated, (r) => r < 0);
-
-  const nTrades = validated.length;
-  const nWins = wins.length;
-
-  if (nTrades === 0) {
-    return 0.0;
+  // QuantStats: (R * W - (1 - W)) / R, with zero periods excluded from W.
+  const w = winRate(validated);
+  const r = payoffRatio(validated);
+  if (r === Infinity) {
+    return w; // no losing periods: the limit as R grows
   }
-
-  const w = nWins / nTrades;
-
-  // Calculate payoff ratio
-  const avgWin = wins.length > 0 ? mean(wins) : 0.0;
-  const avgLoss = losses.length > 0 ? mean(losses) : 0.0;
-
-  if (avgLoss === 0) {
-    return w > 0 ? w : 0.0;
-  }
-
-  // Payoff ratio (avgLoss is negative, so take abs)
-  const r = avgWin / Math.abs(avgLoss);
-
-  // Handle edge case where payoff ratio is 0 (no wins)
   if (r === 0) {
-    return -Infinity; // No wins means kelly suggests full loss
+    return -Infinity; // losses but no wins: never bet
   }
-
-  // Kelly formula
-  return w - (1 - w) / r;
+  return (r * w - (1 - w)) / r;
 }
 
 /**
@@ -476,9 +459,7 @@ export function greeks(
   benchmark: number[],
   options: { periodsPerYear?: number } = {}
 ): Greeks {
-  const validatedReturns = validateReturns(returns, { allowEmpty: true });
-  const validatedBenchmark = validateReturns(benchmark, { allowEmpty: true });
-  validateBenchmarkMatch(validatedReturns, validatedBenchmark);
+  const [validatedReturns, validatedBenchmark] = alignPair(returns, benchmark, { allowEmpty: true });
 
   if (validatedReturns.length === 0 || validatedReturns.length < 2) {
     return { alpha: 0.0, beta: 0.0 };
@@ -534,9 +515,7 @@ export function informationRatio(
   returns: number[],
   benchmark: number[]
 ): number {
-  const validatedReturns = validateReturns(returns, { allowEmpty: true });
-  const validatedBenchmark = validateReturns(benchmark, { allowEmpty: true });
-  validateBenchmarkMatch(validatedReturns, validatedBenchmark);
+  const [validatedReturns, validatedBenchmark] = alignPair(returns, benchmark, { allowEmpty: true });
 
   if (validatedReturns.length === 0 || validatedReturns.length < 2) {
     return 0.0;
@@ -570,9 +549,7 @@ export function informationRatio(
  * ```
  */
 export function rSquared(returns: number[], benchmark: number[]): number {
-  const validatedReturns = validateReturns(returns, { allowEmpty: true });
-  const validatedBenchmark = validateReturns(benchmark, { allowEmpty: true });
-  validateBenchmarkMatch(validatedReturns, validatedBenchmark);
+  const [validatedReturns, validatedBenchmark] = alignPair(returns, benchmark, { allowEmpty: true });
 
   if (validatedReturns.length === 0 || validatedReturns.length < 2) {
     return 0.0;
@@ -626,9 +603,7 @@ export function treynorRatio(
   benchmark: number[],
   options: { riskFreeRate?: number; periodsPerYear?: number } = {}
 ): number {
-  const validatedReturns = validateReturns(returns, { allowEmpty: true });
-  const validatedBenchmark = validateReturns(benchmark, { allowEmpty: true });
-  validateBenchmarkMatch(validatedReturns, validatedBenchmark);
+  const [validatedReturns, validatedBenchmark] = alignPair(returns, benchmark, { allowEmpty: true });
 
   if (validatedReturns.length === 0 || validatedReturns.length < 2) {
     return 0.0;
@@ -672,9 +647,7 @@ export function benchmarkCorrelation(
   returns: number[],
   benchmark: number[]
 ): number {
-  const validatedReturns = validateReturns(returns, { allowEmpty: true });
-  const validatedBenchmark = validateReturns(benchmark, { allowEmpty: true });
-  validateBenchmarkMatch(validatedReturns, validatedBenchmark);
+  const [validatedReturns, validatedBenchmark] = alignPair(returns, benchmark, { allowEmpty: true });
 
   if (validatedReturns.length === 0 || validatedReturns.length < 2) {
     return 0.0;
