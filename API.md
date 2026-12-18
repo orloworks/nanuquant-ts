@@ -16,6 +16,7 @@ Complete API reference for all exported functions, types, and classes.
 - [Distribution Metrics](#distribution-metrics)
 - [Rolling Metrics](#rolling-metrics)
 - [Timeseries Functions](#timeseries-functions)
+- [Indicators](#indicators)
 - [Stats Functions](#stats-functions)
 - [Transfer-Adjusted Returns](#transfer-adjusted-returns)
 - [Portfolio Optimization](#portfolio-optimization)
@@ -180,6 +181,17 @@ function validateBenchmarkMatch(
 ```
 Throws `BenchmarkMismatchError` if lengths don't match.
 
+### alignPair
+
+```typescript
+function alignPair(
+  first: number[],
+  second: number[],
+  options?: { allowEmpty?: boolean }
+): [number[], number[]]
+```
+Checks the lengths match, then keeps only the rows where both values are present (non-NaN). All paired metrics (benchmark and correlation functions) use it. Throws `EmptySeriesError` if no row has both values, unless `allowEmpty` is true.
+
 ---
 
 ## Utilities
@@ -293,9 +305,9 @@ Compound Annual Growth Rate.
 ### avgReturn
 
 ```typescript
-function avgReturn(returns: number[]): number
+function avgReturn(returns: number[], options?: { excludeZeros?: boolean }): number
 ```
-Arithmetic mean return.
+Arithmetic mean return. Zero returns (periods with no position) are excluded by default; pass `excludeZeros: false` to include them.
 
 ### avgWin
 
@@ -328,9 +340,9 @@ Minimum single-period return.
 ### winRate
 
 ```typescript
-function winRate(returns: number[]): number
+function winRate(returns: number[], options?: { excludeZeros?: boolean }): number
 ```
-Fraction of positive returns (0 to 1).
+Fraction of positive returns (0 to 1). By default the denominator counts non-zero returns only; pass `excludeZeros: false` to count every period.
 
 ### payoffRatio
 
@@ -399,14 +411,14 @@ Conditional VaR (Expected Shortfall).
 ```typescript
 function toDrawdownSeries(returns: number[]): number[]
 ```
-Converts returns to drawdown series (all values <= 0).
+Converts returns to a drawdown series (all values <= 0), measured from a starting capital of 1.0, so a first-period loss is a drawdown. Positional: NaN where the input is NaN. Once wealth reaches zero or below (ruin) the drawdown is -1 for the rest of the series.
 
 ### maxDrawdown
 
 ```typescript
 function maxDrawdown(returns: number[]): number
 ```
-Maximum drawdown as negative number (e.g., -0.30 = 30% drawdown).
+Maximum drawdown as negative number (e.g., -0.30 = 30% drawdown), measured from starting capital 1.0.
 
 ### ulcerIndex
 
@@ -459,14 +471,13 @@ VaR adjusted for skewness and excess kurtosis via Cornish-Fisher expansion.
 
 ```typescript
 interface DrawdownEpisode {
-  peakIndex: number;
+  peakIndex: number;          // -1 when the peak is the starting capital
   troughIndex: number;
-  recoveryIndex: number | null;  // null if unrecovered
-  depth: number;                  // negative
-  peakValue: number;
-  troughValue: number;
-  duration: number;               // peak to recovery (or end)
-  recovered: boolean;
+  recoveryIndex: number;      // -1 if unrecovered
+  depth: number;              // negative
+  drawdownDuration: number;   // peak to trough, in periods
+  recoveryDuration: number;   // trough to recovery, -1 if unrecovered
+  totalDuration: number;      // peak to recovery, -1 if unrecovered
 }
 ```
 
@@ -475,7 +486,7 @@ interface DrawdownEpisode {
 ```typescript
 function drawdownDetails(returns: number[]): DrawdownEpisode[]
 ```
-Decomposes returns into individual drawdown episodes with peak/trough/recovery tracking.
+Decomposes returns into individual drawdown episodes with peak/trough/recovery tracking. Indices are positions in the input; durations count observed (non-NaN) periods only.
 
 ### maxDrawdownDuration
 
@@ -557,7 +568,7 @@ UPI = (total return - rf) / Ulcer Index.
 ```typescript
 function kellyCriterion(returns: number[]): number
 ```
-Optimal bet sizing fraction.
+Optimal bet sizing fraction, QuantStats formula: `(payoff * winRate - (1 - winRate)) / payoff`, using `winRate` and `payoffRatio` (zeros excluded). Returns the win rate when there are no losses, `-Infinity` when there are no wins, and 0 when every return is 0.
 
 ### tailRatio
 
@@ -597,6 +608,8 @@ function greeks(
 ): Greeks
 ```
 Returns { alpha, beta } relative to benchmark.
+
+Paired metrics (`greeks`, `informationRatio`, `rSquared`, `treynorRatio`, `benchmarkCorrelation`, and the correlation functions below) use only the rows where both series are present (see `alignPair`).
 
 ### informationRatio
 
@@ -688,7 +701,7 @@ function rollingCorrelation(
   windowSize: number
 ): number[]
 ```
-Rolling correlation. First windowSize-1 values are NaN.
+Rolling correlation over rows where both series are present. First windowSize-1 values are NaN.
 
 ---
 
@@ -713,14 +726,14 @@ Excess kurtosis with Fisher bias correction. >0 = fat tails.
 ```typescript
 function expectedReturn(returns: number[]): number
 ```
-Mean return (alias for mean).
+Expected return per period: the geometric mean (same as `geometricMean`).
 
 ### geometricMean
 
 ```typescript
 function geometricMean(returns: number[]): number
 ```
-Geometric mean return per period.
+Geometric mean return per period, computed in log space. Returns -1 after a total loss (a -100% period) and NaN when wealth goes negative.
 
 ### outlierWinRatio
 
@@ -730,7 +743,7 @@ function outlierWinRatio(
   options?: { q?: number }
 ): number
 ```
-Mean outlier win / mean win. Default q=0.99.
+QuantStats definition: the q-quantile of all returns / mean of non-negative returns. Default q=0.99. Returns 0 when there are no non-negative returns.
 
 ### outlierLossRatio
 
@@ -740,7 +753,7 @@ function outlierLossRatio(
   options?: { q?: number }
 ): number
 ```
-Mean outlier loss / mean loss. Default q=0.99.
+QuantStats definition: the q-quantile of all returns / mean of negative returns. Default q=0.01.
 
 ### outliers
 
@@ -766,7 +779,7 @@ Returns with outliers removed. Default q=0.95.
 
 ## Rolling Metrics
 
-**Note:** Rolling metrics default to `periodsPerYear=365` to match QuantStats.
+**Note:** Rolling metrics default to the config's `periodsPerYear` (252); pass `periodsPerYear: 365` to match QuantStats. Output is positional and has the input's length: a window containing a missing (NaN) value is NaN, and a series shorter than the window returns all NaN. Benchmark-relative rolling metrics treat a row as missing when either series is missing there.
 
 ### rollingVolatility
 
@@ -775,7 +788,7 @@ function rollingVolatility(
   returns: number[],
   options?: {
     rollingPeriod?: number;    // Default: 126
-    periodsPerYear?: number;   // Default: 365
+    periodsPerYear?: number;   // Default: config (252)
     annualize?: boolean;       // Default: true
   }
 ): number[]
@@ -789,7 +802,7 @@ function rollingSharpe(
   options?: {
     riskFreeRate?: number;     // Default: 0
     rollingPeriod?: number;    // Default: 126
-    periodsPerYear?: number;   // Default: 365
+    periodsPerYear?: number;   // Default: config (252)
     annualize?: boolean;       // Default: true
   }
 ): number[]
@@ -803,7 +816,7 @@ function rollingSortino(
   options?: {
     riskFreeRate?: number;     // Default: 0
     rollingPeriod?: number;    // Default: 126
-    periodsPerYear?: number;   // Default: 365
+    periodsPerYear?: number;   // Default: config (252)
     annualize?: boolean;       // Default: true
   }
 ): number[]
@@ -827,7 +840,7 @@ function rollingGreeks(
   benchmark: number[],
   options?: {
     rollingPeriod?: number;    // Default: 126
-    periodsPerYear?: number;   // Default: 365
+    periodsPerYear?: number;   // Default: config (252)
   }
 ): RollingGreeks
 ```
@@ -886,7 +899,7 @@ interface PeriodReturn {
 ```typescript
 function cumulativeReturns(returns: number[]): number[]
 ```
-Cumulative compounded returns.
+Cumulative compounded returns. Positional: NaN where the input is NaN, and compounding carries on past the gap.
 
 ### equityCurve
 
@@ -919,6 +932,8 @@ function histogram(
 ```
 Generates a histogram for the distribution of returns. Default bins=50.
 
+**Dated functions** (`yearlyReturns`, `monthlyReturns`, `weeklyReturns`, `quarterlyReturns`, `distribution`, `periodReturns`, `monthlyReturnsMatrix`) throw if `returns` and `dates` differ in length, drop NaN returns together with their dates, and sort by date before grouping, so unsorted input gives the same result as sorted input.
+
 ### yearlyReturns
 
 ```typescript
@@ -950,7 +965,7 @@ function weeklyReturns(
   options?: { compounded?: boolean }
 ): Map<string, number>
 ```
-Map of "year-week" → weekly return.
+Map of "isoYear-week" → weekly return. Weeks are ISO weeks, keyed by ISO week-year (so 2024-12-30 falls in "2025-1").
 
 ### quarterlyReturns
 
@@ -997,6 +1012,22 @@ function monthlyReturnsMatrix(
 Matrix with months as rows, years as columns.
 
 ---
+
+## Indicators
+
+Technical indicators on **prices** (not returns). A NaN, zero or negative price counts as missing. Output has the input's length, with NaN wherever a value is undefined; windowed indicators are NaN for any window touching a missing price. `period` must be a positive integer (else `MetricsError`). `percent: true` scales returns and drawdowns by 100. Indicator drawdowns are positive fractions below the high (unlike `toDrawdownSeries`, which is negative).
+
+```typescript
+function currentPrice(prices: number[]): number[]
+function sma(prices: number[], period: number): number[]
+function ema(prices: number[], period: number, options?: { adjust?: boolean }): number[]          // adjust default false (recursive form)
+function rsi(prices: number[], period: number, options?: { seed?: 'zero' | 'first_change' }): number[]  // Wilder smoothing, 0-100
+function cumulativeReturn(prices: number[], period: number, options?: { percent?: boolean }): number[]
+function windowMaxDrawdown(prices: number[], period: number, options?: { percent?: boolean }): number[]
+function currentDrawdown(prices: number[], period?: number, options?: { percent?: boolean }): number[]  // no period = from all-time high
+function stdDevReturn(prices: number[], period: number, options?: { percent?: boolean; annualize?: boolean; periodsPerYear?: number }): number[]
+function movingAverageReturn(prices: number[], period: number, options?: { percent?: boolean }): number[]
+```
 
 ## Stats Functions
 
