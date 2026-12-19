@@ -569,6 +569,25 @@ interface DrawdownStats {
 ```
 Summarises every drawdown episode. An episode starts at a peak in wealth (starting capital 1.0 included) and ends on the first period whose wealth is strictly above that peak, so returning exactly to the peak does not end it. Its duration counts the periods after the peak and before the recovery: flat periods at the peak before the fall count, the recovery period does not, and an open episode counts every period after its peak. Durations are periods, not calendar days. Wealth at or below zero is ruin (-1). NaN returns are dropped. `timeUnderwater` counts only periods strictly under the running peak, so it is not the episode durations over `n` (a duration also counts periods flat at the peak); `avgUnderwater` averages the drawdown over every period, those at a peak counting as 0.
 
+### drawdownDistribution
+
+```typescript
+function drawdownDistribution(
+  returns: number[],
+  options?: { minDepth?: number; bins?: number }
+): DrawdownDistribution
+
+interface DrawdownDistribution {
+  episodes: number;            // kept episodes
+  unrecovered: number;         // of them still open at the end (0 or 1)
+  depth: SummaryStats;         // episode depths (<= 0)
+  timeToValley: SummaryStats;  // peak to deepest point (drawdownDuration), every kept episode
+  recoveryTime: SummaryStats;  // deepest point to recovery (recoveryDuration), recovered only
+  duration: SummaryStats;      // peak to recovery (totalDuration), recovered only
+}
+```
+`summaryStats` of the episodes of `drawdownDetails`: an episode starts when the drawdown falls below 0 and ends on the first period it is back to >= 0, the starting capital counts as a peak and ruin never recovers. Durations count observed (non-NaN) periods. `minDepth` (default 0, keeps all; must be between 0 and 1, else `MetricsError`) keeps episodes with `depth <= -minDepth`, with 1e-12 of slack so a -10% fall passes `minDepth: 0.1`. `bins` is passed to every `summaryStats` call. With no episodes, the four summaries have count 0.
+
 ---
 
 ## Performance Metrics
@@ -1301,21 +1320,9 @@ interface HistogramBin {
   density?: number;
 }
 
-interface PeriodStats {
+interface PeriodStats extends SummaryStats {  // see summaryStats; histogram only with distribution's bins option
   values: number[];
   outliers: number[];
-  mean: number;
-  std: number;
-  min: number;
-  max: number;
-  count: number;
-  median: number;       // linear-interpolation quantiles (numpy's default)
-  p5: number;
-  p95: number;
-  pctPositive: number;  // share of values strictly above 0
-  skew: number;         // skewness(values), 0 when all values are equal
-  kurtosis: number;     // excess kurtosis(values), 0 when all values are equal
-  histogram?: HistogramBin[];  // only with distribution's bins option
 }
 
 interface DistributionResult {
@@ -1377,6 +1384,28 @@ function histogram(
 ): HistogramBin[]
 ```
 Generates a histogram for the distribution of returns. Default bins=50. With `range: [lo, hi]` the bins span that range (width `(hi - lo) / bins`, 1 when `hi == lo`), values outside fall into the end bins, non-finite values are skipped and every bin is returned; `bins` must be a positive integer and the range finite with `lo <= hi` (else `MetricsError`).
+
+### summaryStats
+
+```typescript
+function summaryStats(values: number[], options?: { bins?: number }): SummaryStats
+
+interface SummaryStats {
+  mean: number;
+  std: number;          // ddof=1, 0 below 2 values
+  min: number;
+  max: number;
+  count: number;
+  median: number;       // linear-interpolation quantiles (numpy's default)
+  p5: number;
+  p95: number;
+  pctPositive: number;  // share of values strictly above 0
+  skew: number;         // skewness(values); 0 below 3 values and when all values are equal
+  kurtosis: number;     // excess kurtosis(values); 0 below 4 values and when all values are equal
+  histogram?: HistogramBin[];  // only with bins: histogram(values, { bins }), [] with no values
+}
+```
+Summary of a sample, NaN values dropped. With no values, `count` is 0 and every other number is 0. `bins` must be a positive integer (else `MetricsError`). `distribution` computes each period's stats with it.
 
 **Dated functions** (`yearlyReturns`, `monthlyReturns`, `weeklyReturns`, `quarterlyReturns`, `distribution`, `periodReturns`, `monthlyReturnsMatrix`, `periodStats`, `trailingReturns`) throw if `returns` and `dates` differ in length, drop NaN returns together with their dates, and sort by date before grouping, so unsorted input gives the same result as sorted input. Each date falls in the period of its UTC calendar day: `new Date('2024-01-31')` is in January in every time zone.
 

@@ -83,7 +83,7 @@ export {
 } from "./core/returns";
 
 // Risk metrics
-export type { DrawdownEpisode, DrawdownStats } from "./core/risk";
+export type { DrawdownEpisode, DrawdownStats, DrawdownDistribution } from "./core/risk";
 
 export {
   volatility,
@@ -101,6 +101,7 @@ export {
   maxDrawdownDuration,
   averageRecoveryTime,
   drawdownStats,
+  drawdownDistribution,
 } from "./core/risk";
 
 // Performance metrics
@@ -207,6 +208,7 @@ export type { WorstPeriod } from "./core/rolling";
 // Timeseries functions
 export type {
   HistogramBin,
+  SummaryStats,
   PeriodStats,
   DistributionResult,
   MonthlyReturnsMatrix,
@@ -221,6 +223,7 @@ export {
   logReturns,
   simpleReturns,
   histogram,
+  summaryStats,
   yearlyReturns,
   monthlyReturns,
   weeklyReturns,

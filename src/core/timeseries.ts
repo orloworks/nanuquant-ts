@@ -43,12 +43,12 @@ export interface HistogramBin {
 }
 
 /**
- * Period statistics type. A field with no values to compute it from is 0.
+ * Summary of a sample from {@link summaryStats}. With no values, count is 0 and
+ * every other number is 0.
  */
-export interface PeriodStats {
-  values: number[];
-  outliers: number[];
+export interface SummaryStats {
   mean: number;
+  /** Sample standard deviation (ddof=1); 0 below 2 values. */
   std: number;
   min: number;
   max: number;
@@ -59,14 +59,23 @@ export interface PeriodStats {
   p5: number;
   /** 95th percentile (linear interpolation). */
   p95: number;
-  /** Share of periods with a return strictly above 0 (a zero counts in the denominator). */
+  /** Share of values strictly above 0 (a zero counts in the denominator). */
   pctPositive: number;
   /** {@link skewness} of the values; 0 below 3 values and when all values are equal. */
   skew: number;
   /** {@link kurtosis} (excess) of the values; 0 below 4 values and when all values are equal. */
   kurtosis: number;
-  /** `histogram(values, { bins })`, only when {@link distribution} is given `bins`. */
+  /** `histogram(values, { bins })`, only when `bins` is given ([] with no values). */
   histogram?: HistogramBin[];
+}
+
+/**
+ * Period statistics type: {@link summaryStats} of the period's values, plus the
+ * values and their IQR outliers. A field with no values to compute it from is 0.
+ */
+export interface PeriodStats extends SummaryStats {
+  values: number[];
+  outliers: number[];
 }
 
 /**
@@ -326,55 +335,72 @@ function identifyOutliersIQR(values: number[]): number[] {
   return values.filter((v) => v < lowerBound || v > upperBound);
 }
 
+/** Throw unless `bins` is undefined or a positive integer. */
+function checkBins(bins: number | undefined): void {
+  if (bins !== undefined && (!Number.isInteger(bins) || bins < 1)) {
+    throw new MetricsError(`bins must be a positive integer, got ${bins}`);
+  }
+}
+
 /**
- * Compute statistics for a series.
+ * Summarise a sample: count, moments, extremes and percentiles.
  *
- * @param values - Array of values.
- * @param bins - When given, also the period's histogram with this many bins.
- * @returns Period statistics.
+ * @param values - The sample. NaN values are dropped first.
+ * @param options - Optional parameters.
+ * @param options.bins - When given, the result also carries `histogram`:
+ *   `histogram(values, { bins })` of the cleaned values ([] when there are none).
+ *   Must be a positive integer.
+ * @returns mean, std (ddof=1; 0 below 2 values), min, max, count, median, p5, p95
+ *   (linear interpolation, numpy's default), pctPositive (share strictly above 0),
+ *   skew and kurtosis ({@link skewness} and excess {@link kurtosis}; 0 below 3 and 4
+ *   values and when all values are equal). With no values, count is 0 and every
+ *   other number is 0.
+ * @throws MetricsError if `bins` is not a positive integer.
+ *
+ * @example
+ * ```ts
+ * const s = summaryStats([0.01, -0.02, NaN, 0.03, 0]);
+ * // s.count = 4, s.median = 0.005, s.pctPositive = 0.5
+ * ```
  */
-function computeStats(values: number[], bins?: number): PeriodStats {
-  let stats: PeriodStats;
-  if (values.length === 0) {
+export function summaryStats(values: number[], options: { bins?: number } = {}): SummaryStats {
+  const { bins } = options;
+  checkBins(bins);
+  const clean = validateReturns(values, { allowEmpty: true });
+  const n = clean.length;
+  let stats: SummaryStats;
+  if (n === 0) {
     stats = {
-      values: [],
-      outliers: [],
-      mean: 0,
-      std: 0,
-      min: 0,
-      max: 0,
-      count: 0,
-      median: 0,
-      p5: 0,
-      p95: 0,
-      pctPositive: 0,
-      skew: 0,
-      kurtosis: 0,
+      mean: 0, std: 0, min: 0, max: 0, count: 0, median: 0, p5: 0, p95: 0,
+      pctPositive: 0, skew: 0, kurtosis: 0,
     };
   } else {
-    const lo = iterMin(values);
-    const hi = iterMax(values);
+    const lo = iterMin(clean);
+    const hi = iterMax(clean);
     const flat = lo === hi; // no spread: moments undefined, report 0
     let positive = 0;
-    for (const v of values) if (v > 0) positive++;
+    for (const v of clean) if (v > 0) positive++;
     stats = {
-      values,
-      outliers: identifyOutliersIQR(values),
-      mean: mean(values),
-      std: values.length > 1 ? std(values, 1) : 0,
+      mean: mean(clean),
+      std: n > 1 ? std(clean, 1) : 0,
       min: lo,
       max: hi,
-      count: values.length,
-      median: quantile(values, 0.5),
-      p5: quantile(values, 0.05),
-      p95: quantile(values, 0.95),
-      pctPositive: positive / values.length,
-      skew: flat ? 0 : skewness(values),
-      kurtosis: flat ? 0 : kurtosis(values),
+      count: n,
+      median: quantile(clean, 0.5),
+      p5: quantile(clean, 0.05),
+      p95: quantile(clean, 0.95),
+      pctPositive: positive / n,
+      skew: flat ? 0 : skewness(clean),
+      kurtosis: flat ? 0 : kurtosis(clean),
     };
   }
-  if (bins !== undefined) stats.histogram = histogram(values, { bins });
+  if (bins !== undefined) stats.histogram = histogram(clean, { bins });
   return stats;
+}
+
+/** {@link summaryStats} of a period's values, plus the values and their IQR outliers. */
+function computeStats(values: number[], bins?: number): PeriodStats {
+  return { values, outliers: identifyOutliersIQR(values), ...summaryStats(values, { bins }) };
 }
 
 /**
@@ -633,9 +659,7 @@ export function distribution(
   options: { compounded?: boolean; bins?: number } = {}
 ): DistributionResult {
   const { compounded = true, bins } = options;
-  if (bins !== undefined && (!Number.isInteger(bins) || bins < 1)) {
-    throw new MetricsError(`bins must be a positive integer, got ${bins}`);
-  }
+  checkBins(bins);
   const aligned = alignDates(returns, dates);
   const validated = aligned[0];
   dates = aligned[1];

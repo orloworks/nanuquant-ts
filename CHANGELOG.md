@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.10.0 - 2026-12-18
+
+All of these match Python nanuquant 0.14.0 (rtol 1e-8).
+
+### Added
+- `summaryStats(values, { bins })`: `mean`, `std` (ddof=1, 0 below 2 values), `min`, `max`, `count`, `median`, `p5`, `p95` (linear interpolation), `pctPositive` (share strictly above 0), `skew` and `kurtosis` (the library's `skewness` and `kurtosis`; 0 below 3 / 4 values and when all values are equal), NaN values dropped. With `bins`, also `histogram(values, { bins })` ([] with no values). No values: count 0 and every other number 0. A `bins` that is not a positive integer throws `MetricsError`. Type `SummaryStats`; `PeriodStats` now extends it, and `distribution` computes each period's stats with `summaryStats` (output unchanged).
+- `drawdownDistribution(returns, { minDepth = 0, bins })`: `episodes`, `unrecovered`, and `summaryStats` of the drawdown episodes' `depth`, `timeToValley` (peak to deepest point; every episode), `recoveryTime` (deepest point to recovery) and `duration` (peak to recovery; both recovered episodes only). Episodes are those of `drawdownDetails` and durations count observed periods. `minDepth` keeps episodes with `depth <= -minDepth` (1e-12 slack for float rounding) and must be between 0 and 1, else `MetricsError`. Type `DrawdownDistribution`.
+
 ## 2.9.0 - 2026-12-18
 
 All of these match Python nanuquant 0.13.0 (rtol 1e-8).
