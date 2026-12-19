@@ -7,6 +7,12 @@
 
 import { InsufficientDataError, MetricsError } from '../exceptions';
 import { sampleCovMatrix } from './covariance';
+import { getConfig } from "../config";
+import { calmar, sharpe, sortino } from "../core/performance";
+import { cagr } from "../core/returns";
+import { maxDrawdown, ulcerIndex, volatility } from "../core/risk";
+import { isMissing } from "../core/validation";
+import type { PortfolioMetrics } from "./frontier";
 
 export interface MCRResult {
   /** Marginal contribution to risk per asset: (Σw)_i / σ_p. */
@@ -223,4 +229,90 @@ export function churn(weights: number[][], assetReturns: number[][]): number[] {
     out[t] = 0.5 * (traded + Math.abs(1 - wSum - (1 - dSum)));
   }
   return out;
+}
+
+/**
+ * One portfolio model shared by the frontier and walk-forward: weights are set at
+ * the start of a window and then held (buy-and-hold), so each asset's weight drifts
+ * with its own returns until the next rebalance.
+ *
+ * Rebalancing back to fixed weights every period instead would add a daily
+ * rebalancing effect (a "volatility harvest" or drag) that no real allocation at a
+ * weekly/monthly/quarterly cadence experiences.
+ */
+
+/**
+ * Daily returns of a portfolio that buys `weights` at the start and then holds.
+ *
+ * A period where a held asset's return is missing is NaN and leaves the holdings
+ * unchanged, so a gap never compounds into the later periods. A gap in an asset
+ * held at zero weight doesn't affect the portfolio's return.
+ *
+ * @param returns - Asset returns, one array per asset, all the same length.
+ * @param weights - Starting weights (one per asset).
+ * @returns Portfolio return per period.
+ */
+export function buyAndHoldReturns(
+  returns: number[][],
+  weights: number[],
+): number[] {
+  const n = returns.length;
+  const T = n > 0 ? returns[0].length : 0;
+  const holdings = weights.slice();
+  let prevTotal = holdings.reduce((a, b) => a + b, 0);
+  const out = new Array<number>(T);
+  for (let t = 0; t < T; t++) {
+    // Only a gap in an asset actually held voids the period.
+    let missing = false;
+    for (let i = 0; i < n; i++) {
+      if (holdings[i] !== 0 && isMissing(returns[i][t])) {
+        missing = true;
+        break;
+      }
+    }
+    if (missing) {
+      out[t] = NaN;
+      continue;
+    }
+    let total = 0;
+    for (let i = 0; i < n; i++) {
+      if (holdings[i] !== 0) holdings[i] *= 1 + returns[i][t];
+      total += holdings[i];
+    }
+    out[t] = prevTotal > 0 ? total / prevTotal - 1 : 0;
+    prevTotal = total;
+  }
+  return out;
+}
+
+/**
+ * Standard metric set for a portfolio return series.
+ *
+ * @param rets - Portfolio returns per period.
+ * @param periodsPerYear - Annualization factor. Default: the global config (252).
+ */
+export function portfolioMetrics(
+  rets: number[],
+  periodsPerYear = getConfig().periodsPerYear,
+): PortfolioMetrics {
+  if (rets.length === 0) {
+    return {
+      annualizedReturn: 0,
+      volatility: 0,
+      maxDrawdown: 0,
+      sharpe: 0,
+      sortino: 0,
+      calmar: 0,
+      ulcerIndex: 0,
+    };
+  }
+  return {
+    annualizedReturn: cagr(rets, { periodsPerYear }),
+    volatility: volatility(rets, { periodsPerYear }),
+    maxDrawdown: maxDrawdown(rets),
+    sharpe: sharpe(rets, { periodsPerYear }),
+    sortino: sortino(rets, { periodsPerYear }),
+    calmar: calmar(rets, { periodsPerYear }),
+    ulcerIndex: ulcerIndex(rets),
+  };
 }

@@ -86,3 +86,69 @@ export type {
   OptimizeWeightsResult,
 } from "./optimizer";
 export { OBJECTIVE_LABELS, optimizeWeights, objectiveScore } from "./optimizer";
+
+export { HRP_CASH_VOL_THRESHOLD, cashSleeveMask, cashAwareHrp } from "./allocation";
+export {
+  ewmaWinRate,
+  ewmaPayoffRatio,
+  winRateRecencyWeights,
+} from "./winRateRecency";
+export type {
+  TiltMode,
+  TiltAllocateOptions,
+  TiltAllocateResult,
+} from "./tiltAllocate";
+export { tiltAllocate } from "./tiltAllocate";
+export type { SharpeTiltOptions, SharpeTiltResult } from "./sharpeTilt";
+export { sharpeTiltWeights } from "./sharpeTilt";
+export type { SortinoTiltOptions, SortinoTiltResult } from "./sortinoTilt";
+export { sortinoTiltWeights } from "./sortinoTilt";
+export type { CalmarTiltOptions, CalmarTiltResult } from "./calmarTilt";
+export { calmarTiltWeights } from "./calmarTilt";
+
+export type { GridFailure } from "./plateau";
+
+// Cash overlay
+export type {
+  CashOverlayProfile,
+  CashOverlaySignals,
+  CashOverlayOptions,
+  CashOverlayResult,
+} from "./cashOverlay";
+export { cashOverlay, CASH_OVERLAY_PROFILES } from "./cashOverlay";
+export type { CounterfactualEquityOptions } from "./counterfactualEquity";
+export { counterfactualEquity } from "./counterfactualEquity";
+export type {
+  CashOverlayBacktestOptions,
+  CashOverlayBacktestEntry,
+  CashOverlayBacktestResult,
+  WorstTriggerOutcome,
+} from "./cashOverlayBacktest";
+export {
+  cashOverlayBacktest,
+  runMultiProfileBacktest,
+} from "./cashOverlayBacktest";
+
+// Efficient frontier
+export type {
+  CovarianceMethod,
+  RiskAxis,
+  PortfolioMetrics,
+  FrontierPoint,
+  EfficientFrontierResult,
+  OptimizeAtTargetRiskOpts,
+  GenerateEfficientFrontierOpts,
+} from "./frontier";
+export { optimizeAtTargetRisk, generateEfficientFrontier } from "./frontier";
+
+// Walk-forward
+export type {
+  WalkForwardOpts,
+  AllocatorContext,
+  Allocator,
+  WindowResult,
+  WalkForwardResult,
+} from "./walkForward";
+export { runWalkForward } from "./walkForward";
+
+export type { WinRateRecencyOptions } from "./winRateRecency";

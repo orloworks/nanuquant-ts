@@ -99,6 +99,7 @@ export {
   maxDrawdown,
   ulcerIndex,
   downsideDeviation,
+  currentDrawdownFromReturns,
   drawdownDetails,
   maxDrawdownDuration,
   averageRecoveryTime,
@@ -269,83 +270,7 @@ export {
 } from "./core/resampling";
 
 // Portfolio optimization
-export {
-  // Matrix
-  matCreate,
-  matIdentity,
-  matDiag,
-  matGetDiag,
-  matTrace,
-  matTranspose,
-  matScale,
-  matAdd,
-  matMultiply,
-  cholesky,
-  choleskySolve,
-  matInverse,
-  // Covariance
-  sampleCovMatrix,
-  shrinkCovMatrix,
-  ewmaCovMatrix,
-  // Allocation
-  equalWeight,
-  inverseVolatility,
-  riskParity,
-  hrp,
-  // Current-holdings risk
-  holdingsReturns,
-  marginalContributionToRisk,
-  // Concentration and turnover
-  hhi,
-  effectiveHoldings,
-  turnover,
-  churn,
-  // Trust haircut (standalone analysis)
-  TRUST_BAND_PRESETS,
-  interpolateBands,
-  computeTrustMultiplier,
-  // Correlation reducer (standalone analysis)
-  computeCorrelationMultipliers,
-  // Pipeline
-  renormalize,
-  computeRebalanceWeights,
-  DEFAULT_PIPELINE_CONFIG,
-  // Backtest
-  runRebalanceBacktest,
-  // Plateau
-  generateGrid,
-  runPlateauSweep,
-  // Optimizer
-  OBJECTIVE_LABELS,
-  optimizeWeights,
-  objectiveScore,
-} from "./portfolio";
-
-export type {
-  CovarianceResult,
-  MCRResult,
-  TrustBand,
-  TrustHaircutResult,
-  TrustBandPreset,
-  PairCorrelationResult,
-  CorrelationReducerResult,
-  CorrelationTierSet,
-  PipelineConfig,
-  PipelineResult,
-  PipelineData,
-  RebalanceBacktestConfig,
-  RebalanceBacktestResult,
-  CurveMetrics,
-  PipelineDetail,
-  PipelineStepSnapshot,
-  PlateauSweepConfig,
-  GridPoint,
-  PlateauAnalysis,
-  OptimizationObjective,
-  OptimizerConfig,
-  OptimizeWeightsResult,
-} from "./portfolio";
-
+export * from "./portfolio";
 // Transfer-adjusted returns (TWR/MWR)
 export type { TwrEntry } from "./returns/twr";
 export type { MwrCashFlow, MwrOptions } from "./returns/mwr";
@@ -373,3 +298,25 @@ export {
   momentum13612u,
   sma12Momentum,
 } from "./indicators";
+
+// Cash-overlay signals
+export type { SharpeDecayOptions, SharpeDecayResult } from "./core/sharpe";
+export { sharpeDecay } from "./core/sharpe";
+export type {
+  BreadthCollapseOptions,
+  BreadthCollapseResult,
+} from "./core/breadth";
+export { breadthCollapse } from "./core/breadth";
+export type {
+  DrawdownBrakeOptions,
+  DrawdownBrakeResult,
+} from "./core/drawdown";
+export { drawdownBrake } from "./core/drawdown";
+
+export { isMissing } from "./core/validation";
+export { correlationOrNull, correlationExcess, correlationExcessSeries } from "./core/correlation";
+export { rollingMaxDrawdown, rollingCalmar, rollingPayoffRatio, rollingExpectancy } from "./core/rolling";
+export { twrWithDiagnostics } from "./returns/twr";
+export type { TwrResult, TwrDiagnostic, SkippedPeriod, SkipReason } from "./returns/twr";
+
+export type { CalendarOptions } from "./core/timeseries";

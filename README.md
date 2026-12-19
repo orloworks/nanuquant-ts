@@ -47,12 +47,15 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Resampling** (seeded, same draws as the Python port): `optimalBlockLength`, `bootstrapMeanDifference`, `sliceGrowthBootstrap`, `pathPermutationDrawdown`, `realityCheck`, `spaTest`, `romanoWolf`, `monteCarlo`, `monteCarloCalibration`
 - **Correlation**: `correlation`, `covariance`, `downsideCorrelation`, `upsideCorrelation`, `rollingCorrelation`, `drawdownCorrelation`
 - **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`, `linearRegression`, `kde`
-- **Rolling**: `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks`, `rollingCagr`, `rollingWinRate`, `worstPeriods`
+- **Rolling**: `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks`, `rollingCagr`, `rollingWinRate`, `rollingMaxDrawdown`, `rollingCalmar`, `rollingPayoffRatio`, `rollingExpectancy`, `worstPeriods`
 - **Timeseries**: `cumulativeReturns`, `yearlyReturns`, `quarterlyReturns`, `monthlyReturns`, `weeklyReturns`, `histogram`, `summaryStats`, `periodReturns`, `periodStats`, `trailingReturns`
 - **Indicators** (on prices): `currentPrice`, `sma`, `ema`, `rsi`, `cumulativeReturn`, `windowMaxDrawdown`, `currentDrawdown`, `stdDevReturn`, `movingAverageReturn`, `trendClarity`, `bollingerBands`, `macd`, `ppo`, `aroon`, `momentum13612w`, `momentum13612u`, `sma12Momentum`
 
 ### Portfolio Optimization
-- **Allocation**: Equal weight, inverse volatility, risk parity, Hierarchical Risk Parity (HRP)
+- **Efficient frontier** — `generateEfficientFrontier` and `optimizeAtTargetRisk` target annualized volatility.
+- **Out-of-sample testing** — `runWalkForward` trains an allocator and stitches buy-and-hold test windows together.
+- **Cash overlay** — `cashOverlay`, `cashOverlayBacktest`, `runMultiProfileBacktest` and `counterfactualEquity` compare exposure profiles against a fully invested portfolio.
+- **Allocation**: Equal weight, inverse volatility, risk parity, Hierarchical Risk Parity (HRP), cash-aware HRP, and win-rate, Sharpe, Sortino and Calmar tilts
 - **Covariance**: Sample, Ledoit-Wolf shrinkage (diagonal or constant-correlation target), EWMA
 - **Optimizer**: Nelder-Mead simplex with softmax weight transform; `objectiveScore` for 11 objectives (return, Sharpe, drawdown, volatility, Calmar, smart Sharpe/Sortino, serenity, average drawdown, ulcer, drawdown days)
 - **Rebalance Pipeline**: 3-step allocate/constrain/drift-gate pipeline
@@ -64,7 +67,7 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Concentration**: `hhi`, `effectiveHoldings`, `turnover`, `churn` (turnover against drifted weights)
 
 ### Transfer-Adjusted Returns
-- **TWR**: Time-Weighted Return (geometric linking across periods, gaps bridged)
+- **TWR**: Time-Weighted Return (geometric linking across periods, gaps bridged). Use `twrWithDiagnostics` for a separate skip-based estimate with quality flags.
 - **MWR**: Money-Weighted Return (IRR; every root found, nearest 10% chosen)
 - **Dietz**: `modifiedDietz`, `simpleDietz`, and `annualize`
 

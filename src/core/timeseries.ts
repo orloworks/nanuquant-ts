@@ -3,7 +3,7 @@
  *
  * This module provides functions that return arrays rather than scalars,
  * designed for visualization and multi-period analysis. Dated functions bucket
- * each date by its UTC calendar day, so `new Date('2024-01-31')` is in January.
+ * each date by its UTC calendar day by default, so `new Date('2024-01-31')` is in January.
  */
 
 import { sum, mean, std, quantile, min as iterMin, max as iterMax } from './utils';
@@ -11,13 +11,25 @@ import { MetricsError } from '../exceptions';
 import { validateReturns } from './validation';
 import { geometricMean, skewness, kurtosis } from './distribution';
 
+/** Use UTC calendar boundaries by default, or local calendar days with utc: false. */
+export interface CalendarOptions {
+  utc?: boolean;
+}
+
+// Project local calendar fields onto UTC for the existing ISO week and period keys.
+function calendarDate(date: Date, utc = true): Date {
+  if (utc) return date;
+  return new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(),
+    date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds()));
+}
+
 /**
  * Drop missing (NaN) returns together with their dates and order the rest
  * chronologically, so period tables come out in date order.
  *
  * @throws Error if returns and dates have different lengths.
  */
-function alignDates(returns: number[], dates: Date[]): [number[], Date[]] {
+function alignDates(returns: number[], dates: Date[], utc = true): [number[], Date[]] {
   if (returns.length !== dates.length) {
     throw new Error('Returns and dates must have the same length');
   }
@@ -27,7 +39,7 @@ function alignDates(returns: number[], dates: Date[]): [number[], Date[]] {
     if (!Number.isNaN(returns[i])) idx.push(i);
   }
   idx.sort((a, b) => dates[a].getTime() - dates[b].getTime()); // stable
-  return [idx.map((i) => returns[i]), idx.map((i) => dates[i])];
+  return [idx.map((i) => returns[i]), idx.map((i) => calendarDate(dates[i], utc))];
 }
 
 /**
@@ -161,8 +173,10 @@ export function equityCurve(returns: number[]): number[] {
  * // [0.0488, -0.0305, 0.0198]
  * ```
  */
-export function logReturns(returns: number[]): number[] {
-  const validated = validateReturns(returns, { allowEmpty: true });
+export function logReturns(returns: number[]): number[];
+export function logReturns(returns: number[], options?: { preserveMissing?: boolean }): number[];
+export function logReturns(returns: number[], options: { preserveMissing?: boolean } = {}): number[] {
+  const validated = validateReturns(returns, { allowEmpty: true, dropNaN: !options.preserveMissing });
 
   return validated.map((r) => {
     if (r <= -1) {
@@ -185,8 +199,10 @@ export function logReturns(returns: number[]): number[] {
  * // [0.05, -0.03, 0.02]
  * ```
  */
-export function simpleReturns(logRets: number[]): number[] {
-  const validated = validateReturns(logRets, { allowEmpty: true });
+export function simpleReturns(logRets: number[]): number[];
+export function simpleReturns(logRets: number[], options?: { preserveMissing?: boolean }): number[];
+export function simpleReturns(logRets: number[], options: { preserveMissing?: boolean } = {}): number[] {
+  const validated = validateReturns(logRets, { allowEmpty: true, dropNaN: !options.preserveMissing });
 
   return validated.map((r) => Math.exp(r) - 1);
 }
@@ -462,9 +478,9 @@ function groupReturns(
 export function yearlyReturns(
   returns: number[],
   dates: Date[],
-  options: { compounded?: boolean } = {}
+  options: { compounded?: boolean } & CalendarOptions = {}
 ): Map<string, number> {
-  const aligned = alignDates(returns, dates);
+  const aligned = alignDates(returns, dates, options.utc);
   const validated = aligned[0];
   dates = aligned[1];
   const { compounded = true } = options;
@@ -500,9 +516,9 @@ export function yearlyReturns(
 export function monthlyReturns(
   returns: number[],
   dates: Date[],
-  options: { compounded?: boolean } = {}
+  options: { compounded?: boolean } & CalendarOptions = {}
 ): Map<string, number> {
-  const aligned = alignDates(returns, dates);
+  const aligned = alignDates(returns, dates, options.utc);
   const validated = aligned[0];
   dates = aligned[1];
   const { compounded = true } = options;
@@ -557,9 +573,9 @@ function isoWeekKey(date: Date): string {
 export function weeklyReturns(
   returns: number[],
   dates: Date[],
-  options: { compounded?: boolean } = {}
+  options: { compounded?: boolean } & CalendarOptions = {}
 ): Map<string, number> {
-  const aligned = alignDates(returns, dates);
+  const aligned = alignDates(returns, dates, options.utc);
   const validated = aligned[0];
   dates = aligned[1];
   const { compounded = true } = options;
@@ -600,9 +616,9 @@ export function weeklyReturns(
 export function quarterlyReturns(
   returns: number[],
   dates: Date[],
-  options: { compounded?: boolean } = {}
+  options: { compounded?: boolean } & CalendarOptions = {}
 ): Map<string, number> {
-  const aligned = alignDates(returns, dates);
+  const aligned = alignDates(returns, dates, options.utc);
   const validated = aligned[0];
   dates = aligned[1];
   const { compounded = true } = options;
@@ -656,11 +672,11 @@ export function quarterlyReturns(
 export function distribution(
   returns: number[],
   dates: Date[],
-  options: { compounded?: boolean; bins?: number } = {}
+  options: { compounded?: boolean; bins?: number } & CalendarOptions = {}
 ): DistributionResult {
   const { compounded = true, bins } = options;
   checkBins(bins);
-  const aligned = alignDates(returns, dates);
+  const aligned = alignDates(returns, dates, options.utc);
   const validated = aligned[0];
   dates = aligned[1];
 
@@ -717,9 +733,9 @@ export function distribution(
 export function periodReturns(
   returns: number[],
   dates: Date[],
-  options: { referenceDate?: Date; compounded?: boolean } = {}
+  options: { referenceDate?: Date; compounded?: boolean } & CalendarOptions = {}
 ): { YTD: number; MTD: number; WTD: number; QTD: number } {
-  const aligned = alignDates(returns, dates);
+  const aligned = alignDates(returns, dates, options.utc);
   const validated = aligned[0];
   dates = aligned[1];
   const { compounded = true } = options;
@@ -732,7 +748,7 @@ export function periodReturns(
     throw new Error('Returns and dates must have the same length');
   }
 
-  const referenceDate = options.referenceDate || dates[dates.length - 1];
+  const referenceDate = options.referenceDate ? calendarDate(options.referenceDate, options.utc) : dates[dates.length - 1];
   const refYear = referenceDate.getUTCFullYear();
   const refMonth = referenceDate.getUTCMonth();
   const refQuarter = Math.floor(refMonth / 3);
@@ -805,9 +821,9 @@ export function periodReturns(
 export function monthlyReturnsMatrix(
   returns: number[],
   dates: Date[],
-  options: { compounded?: boolean } = {}
+  options: { compounded?: boolean } & CalendarOptions = {}
 ): MonthlyReturnsMatrix {
-  const aligned = alignDates(returns, dates);
+  const aligned = alignDates(returns, dates, options.utc);
   const validated = aligned[0];
   dates = aligned[1];
   const { compounded = true } = options;

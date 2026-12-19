@@ -1,6 +1,8 @@
 /**
  * Walk-forward rebalance backtest engine.
  * No look-ahead: at each rebalance date t, only data[0..t] is visible.
+ *
+ * Weights are continuous. Broker-specific minimum order sizes are not modeled.
  */
 
 import { sharpe, calmar } from "../core/performance";
@@ -87,6 +89,10 @@ export interface RebalanceBacktestResult {
    *  weightHistory and rebalanceEvents use absolute day indices from the full series,
    *  so subtract warmUpDays to align with the sliced curve arrays. */
   warmUpDays: number;
+  /** Tilt methods only: per-strategy true if min-history fallback (live-only scoring) was applied at the last rebalance. */
+  usedAbsoluteFallback?: boolean[];
+  /** Tilt methods only: per-strategy true if excluded due to non-positive backtest score (ratio mode only) at the last rebalance. */
+  excludedByBacktestSign?: boolean[];
 }
 
 /** Number of trading days between rebalances. */
@@ -166,14 +172,31 @@ function computeCurveMetrics(returns: number[], T: number): CurveMetrics {
 /**
  * Run walk-forward rebalance backtest.
  * @param config - Pipeline config + backtest params.
- * @param strategyReturns - strategyReturns[i][t] = daily return for strategy i on day t.
+ * @param strategyReturns - strategyReturns[i][t] = daily return for strategy i on day t (the "live" window the pipeline scores against).
+ * @param backtestReturns - backtestReturns[i][t] = baseline backtest return for strategy i on day t. Required for tilt methods in `tiltMode: "delta"` or `"ratio"` — ignored in `"live"` mode.
  */
 export function runRebalanceBacktest(
   config: RebalanceBacktestConfig,
   strategyReturns: number[][],
+  backtestReturns: number[][] = [],
 ): RebalanceBacktestResult {
   const n = strategyReturns.length;
+  if (!n) throw new Error("At least one strategy is required");
   const T = strategyReturns[0].length;
+  const relativeTilt =
+    config.allocationMethod.endsWith("_tilt") &&
+    (config.tiltMode === "delta" || config.tiltMode === "ratio");
+  if (
+    relativeTilt &&
+    (backtestReturns.length !== n ||
+      backtestReturns.some(
+        (row, i) => row.length !== strategyReturns[i].length,
+      ))
+  ) {
+    throw new Error(
+      "Relative tilts require backtestReturns aligned with strategyReturns",
+    );
+  }
   const period = rebalancePeriod(config.rebalanceFrequency);
   const costRate = config.transactionCostBps / 10000;
 
@@ -208,6 +231,18 @@ export function runRebalanceBacktest(
   // Metrics are computed only from day warmUp onward so the dead zone
   // (where all methods behave identically) doesn't dominate results.
   const warmUp = Math.max(0, Math.min(config.lookbackDays, T - 1));
+
+  // Preallocate slice buffers once to avoid O(T×K) array allocations inside
+  // the rebalance loop. shouldCheck is only true when t >= lookbackDays, so
+  // windowLen = lookbackDays exactly at every rebalance check — the buffers are
+  // always fully used and can be passed directly without a final .slice().
+  const bufferLength = Math.min(config.lookbackDays, T);
+  const liveBuffer: number[][] = Array.from({ length: n }, () =>
+    new Array<number>(bufferLength).fill(0),
+  );
+  const backtestBuffer: number[][] = relativeTilt
+    ? Array.from({ length: n }, () => new Array<number>(bufferLength).fill(0))
+    : [];
 
   for (let t = 0; t < T; t++) {
     // --- Rebalanced portfolio daily return ---
@@ -247,13 +282,35 @@ export function runRebalanceBacktest(
     if (!shouldCheck) continue;
 
     // Prepare data window — NO look-ahead: only data[0..t+1]
-    const windowStart = Math.max(0, t + 1 - config.lookbackDays);
-    const liveWindow = strategyReturns.map((s) => s.slice(windowStart, t + 1));
+    // Since shouldCheck requires t >= config.lookbackDays, windowLen = lookbackDays
+    // exactly here, so the preallocated buffers are always fully populated.
+    const windowStart = t + 1 - config.lookbackDays;
+    // Fill preallocated buffers in-place; pass them directly (no per-rebalance allocs).
+    for (let i = 0; i < n; i++) {
+      const src = strategyReturns[i];
+      const buf = liveBuffer[i];
+      for (let k = 0; k < config.lookbackDays; k++)
+        buf[k] = src[windowStart + k];
+    }
+    const liveWindow = liveBuffer;
+    // Tilt methods in delta/ratio modes need a parallel backtest window.
+    // Compare scores over the same dates, without reading future returns.
+    let backtestWindow: number[][] | undefined;
+    if (relativeTilt) {
+      for (let i = 0; i < n; i++) {
+        const src = backtestReturns[i];
+        const buf = backtestBuffer[i];
+        for (let k = 0; k < config.lookbackDays; k++)
+          buf[k] = src[windowStart + k];
+      }
+      backtestWindow = backtestBuffer;
+    }
 
     const result = computeRebalanceWeights(config, {
       returnSeries: liveWindow,
       currentWeights: weights,
       targetWeights: config.targetWeights,
+      backtestReturns: backtestWindow,
     });
     for (const w of result.warnings) allWarnings.add(w);
 
@@ -323,5 +380,9 @@ export function runRebalanceBacktest(
     lastPipelineDetail,
     warnings: [...allWarnings],
     warmUpDays: warmUp,
+    ...(lastPipelineResult?.usedAbsoluteFallback && {
+      usedAbsoluteFallback: lastPipelineResult.usedAbsoluteFallback,
+      excludedByBacktestSign: lastPipelineResult.excludedByBacktestSign,
+    }),
   };
 }

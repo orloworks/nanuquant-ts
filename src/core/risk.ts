@@ -680,11 +680,11 @@ export function drawdownDistribution(
 }
 
 /**
- * Calculate the duration of the longest drawdown episode (peak to recovery).
+ * Calculate the duration of the deepest drawdown episode (peak to recovery).
  *
  * @param returns - Period returns.
- * @returns Duration in periods of the longest drawdown, or 0 if no drawdowns.
- *   Returns -1 if the longest drawdown is unrecovered.
+ * @param options.includeOpen - Count observed periods to date for an open episode.
+ * @returns Duration of the deepest episode, 0 if none, or -1 if still open by default.
  *
  * @example
  * ```ts
@@ -692,7 +692,9 @@ export function drawdownDistribution(
  * maxDrawdownDuration(returns); // 4 (peak at 0, recovered at 4)
  * ```
  */
-export function maxDrawdownDuration(returns: number[]): number {
+export function maxDrawdownDuration(returns: number[]): number;
+export function maxDrawdownDuration(returns: number[], options?: { includeOpen?: boolean }): number;
+export function maxDrawdownDuration(returns: number[], options: { includeOpen?: boolean } = {}): number {
   const episodes = drawdownDetails(returns);
   if (episodes.length === 0) {
     return 0;
@@ -708,7 +710,15 @@ export function maxDrawdownDuration(returns: number[]): number {
     }
   }
 
-  return episodes[deepestIdx].totalDuration;
+  const deepest = episodes[deepestIdx];
+  if (options.includeOpen && deepest.recoveryIndex === -1) {
+    let elapsed = 0;
+    for (let i = deepest.peakIndex + 1; i < returns.length; i++) {
+      if (!Number.isNaN(returns[i])) elapsed++;
+    }
+    return elapsed;
+  }
+  return deepest.totalDuration;
 }
 
 /**
@@ -846,4 +856,13 @@ export function drawdownStats(returns: number[]): DrawdownStats {
     timeUnderwater: values.length ? underwater / values.length : 0,
     avgUnderwater: values.length ? ddSum / values.length : 0,
   };
+}
+
+/** Latest observed drawdown of a return series, or zero without observations. */
+export function currentDrawdownFromReturns(returns: number[]): number {
+  const dd = toDrawdownSeries(returns);
+  for (let i = dd.length - 1; i >= 0; i--) {
+    if (!Number.isNaN(dd[i])) return dd[i];
+  }
+  return 0;
 }

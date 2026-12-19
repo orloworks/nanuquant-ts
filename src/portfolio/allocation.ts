@@ -6,6 +6,7 @@
 import { MetricsError } from '../exceptions';
 import { sampleCovMatrix } from './covariance';
 import { matCreate } from './matrix';
+import { completeCases } from '../core/validation';
 import { mean } from '../core/utils';
 import { correlation } from '../core/correlation';
 
@@ -83,7 +84,16 @@ export function riskParity(covMatrix: number[][], maxIter = 100, tol = 1e-8, war
  * Ward linkage → quasi-diagonalization → recursive bisection.
  * Pure TS implementation, no external deps.
  */
-export function hrp(returnSeries: number[][], precomputedCov?: number[][]): number[] {
+export function hrp(
+  returnSeries: number[][],
+  precomputedCov?: number[][],
+  periodsPerYear?: number,
+  cashVolThreshold?: number,
+): number[] {
+  // Existing v3 calls retain inverse-volatility weighting within clusters.
+  if (periodsPerYear !== undefined || cashVolThreshold !== undefined) {
+    return cashAwareHrp(returnSeries, precomputedCov, periodsPerYear, cashVolThreshold);
+  }
   const n = returnSeries.length;
   if (n <= 1) return [1];
   if (n === 2) return inverseVolatility(
@@ -93,6 +103,87 @@ export function hrp(returnSeries: number[][], precomputedCov?: number[][]): numb
       return Math.sqrt(v * 252);
     })
   );
+
+  return hrpCore(returnSeries, precomputedCov ?? sampleCovMatrix(returnSeries), false);
+}
+
+/** Default annualized volatility below which HRP treats a sleeve as cash. */
+export const HRP_CASH_VOL_THRESHOLD = 0.01;
+
+/**
+ * Hierarchical Risk Parity (HRP), López de Prado (2016).
+ * Ward linkage → quasi-diagonalization → recursive bisection, with each cluster's
+ * variance taken at its inverse-variance weights (`getClusterVar`/`getIVP`).
+ * López de Prado uses single linkage; Ward is a common variant.
+ *
+ * Sleeves whose annualized volatility is below `cashVolThreshold` are treated as
+ * cash: they are left out of the risk budget with weight 0 (the rebalance
+ * pipeline's `minWeight` floor then gives them their minimum). Inverse-variance
+ * weighting would otherwise hand a flat or near-flat sleeve almost the whole
+ * allocation, and capping it at `maxWeight` would spread the rest evenly, losing
+ * the risk structure among the real strategies. If every sleeve is cash-like, the
+ * weights are equal.
+ *
+ * @param series - One return series per sleeve.
+ * @param precomputedCov - Per-period covariance to use instead of the sample one.
+ * @param periodsPerYear - Annualization for the cash test. Default: 252.
+ * @param cashVolThreshold - Annualized volatility below which a sleeve is cash.
+ *   Default: `HRP_CASH_VOL_THRESHOLD` (1%). Pass 0 to include every sleeve.
+ */
+export function cashAwareHrp(
+  series: number[][],
+  precomputedCov?: number[][],
+  periodsPerYear: number = 252,
+  cashVolThreshold: number = HRP_CASH_VOL_THRESHOLD,
+): number[] {
+  // Correlation and covariance must come from one common set of periods.
+  const complete = completeCases(series);
+  const n = complete.length;
+  if (n <= 1) return [1];
+
+  const cov = precomputedCov ?? sampleCovMatrix(complete);
+  const cash = cashSleeveMask(cov, periodsPerYear, cashVolThreshold);
+  const risky: number[] = [];
+  for (let i = 0; i < n; i++) if (!cash[i]) risky.push(i);
+  if (risky.length === 0) return new Array<number>(n).fill(1 / n);
+
+  const out = new Array<number>(n).fill(0);
+  if (risky.length === 1) {
+    out[risky[0]] = 1;
+    return out;
+  }
+  const sub = hrpCore(
+    risky.map((i) => complete[i]),
+    risky.map((i) => risky.map((j) => cov[i][j])),
+  );
+  risky.forEach((i, k) => {
+    out[i] = sub[k];
+  });
+  return out;
+}
+
+/**
+ * Which sleeves count as cash: annualized volatility (from the per-period
+ * covariance diagonal) below `threshold`. Shared by HRP and the tilts built on
+ * it, so a sleeve kept out of the risk budget is kept out of the tilt too.
+ *
+ * @param cov - Per-period covariance matrix.
+ * @param periodsPerYear - Periods per year of the returns behind `cov`.
+ * @param threshold - Annualized volatility cutoff. Default: `HRP_CASH_VOL_THRESHOLD`.
+ */
+export function cashSleeveMask(
+  cov: number[][],
+  periodsPerYear: number,
+  threshold: number = HRP_CASH_VOL_THRESHOLD,
+): boolean[] {
+  return cov.map(
+    (row, i) => Math.sqrt(Math.max(row[i], 0) * periodsPerYear) < threshold,
+  );
+}
+
+/** HRP over sleeves that all carry risk. */
+function hrpCore(returnSeries: number[][], covMatrix: number[][], inverseVariance = true): number[] {
+  const n = returnSeries.length;
 
   // Step 1: Compute correlation matrix and distance matrix
   const corrMatrix = matCreate(n, n);
@@ -118,16 +209,13 @@ export function hrp(returnSeries: number[][], precomputedCov?: number[][]): numb
   // Step 2: Ward linkage (agglomerative clustering)
   const order = wardLinkageOrder(dist, n);
 
-  // Step 3: Compute covariance for quasi-diag ordered assets
-  const covMatrix = precomputedCov ?? sampleCovMatrix(returnSeries);
-
-  // Step 4: Recursive bisection on quasi-diag order
+  // Step 3: Recursive bisection on quasi-diag order
   const weights = new Array(n).fill(1);
-  recursiveBisection(weights, covMatrix, order, 0, order.length);
+  recursiveBisection(weights, covMatrix, order, 0, order.length, inverseVariance);
 
   // Renormalize
   const total = weights.reduce((a, b) => a + b, 0);
-  return weights.map(w => w / total);
+  return weights.map((w) => w / total);
 }
 
 /**
@@ -211,7 +299,8 @@ function recursiveBisection(
   covMatrix: number[][],
   order: number[],
   start: number,
-  end: number
+  end: number,
+  inverseVariance: boolean
 ): void {
   if (end - start <= 1) return;
 
@@ -219,20 +308,22 @@ function recursiveBisection(
   const left = order.slice(start, mid);
   const right = order.slice(mid, end);
 
-  // Cluster variance = w' Σ w for inv-vol weights within cluster
-  const leftVar = clusterVariance(covMatrix, left);
-  const rightVar = clusterVariance(covMatrix, right);
+  const variance = inverseVariance ? inverseVarianceCluster : clusterVariance;
+  const leftVar = variance(covMatrix, left);
+  const rightVar = variance(covMatrix, right);
 
   // Allocation factor: proportional to inverse variance
   const totalInvVar = (leftVar > 0 ? 1 / leftVar : 0) + (rightVar > 0 ? 1 / rightVar : 0);
-  const leftAlloc = totalInvVar > 0 ? (leftVar > 0 ? (1 / leftVar) / totalInvVar : 0) : 0.5;
+  const leftAlloc = inverseVariance
+    ? (leftVar + rightVar > 0 ? 1 - leftVar / (leftVar + rightVar) : 0.5)
+    : totalInvVar > 0 ? (leftVar > 0 ? (1 / leftVar) / totalInvVar : 0) : 0.5;
   const rightAlloc = 1 - leftAlloc;
 
   for (const i of left) weights[i] *= leftAlloc;
   for (const i of right) weights[i] *= rightAlloc;
 
-  recursiveBisection(weights, covMatrix, order, start, mid);
-  recursiveBisection(weights, covMatrix, order, mid, end);
+  recursiveBisection(weights, covMatrix, order, start, mid, inverseVariance);
+  recursiveBisection(weights, covMatrix, order, mid, end, inverseVariance);
 }
 
 /** Compute cluster variance using inverse-vol weights within cluster. */
@@ -246,6 +337,32 @@ function clusterVariance(covMatrix: number[][], indices: number[]): number {
   const invVols = vols.map(v => (v > 0 ? 1 / v : 0));
   const total = invVols.reduce((a, b) => a + b, 0);
   const w = total > 0 ? invVols.map(iv => iv / total) : new Array(n).fill(1 / n);
+
+  // Portfolio variance = w' Σ_cluster w
+  let portVar = 0;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      portVar += w[i] * w[j] * covMatrix[indices[i]][indices[j]];
+    }
+  }
+  return portVar;
+}
+
+/**
+ * Variance of a cluster held at inverse-variance weights (López de Prado's
+ * `getClusterVar`). A cluster containing a zero-variance asset can be held
+ * riskless, so its variance is 0.
+ */
+function inverseVarianceCluster(covMatrix: number[][], indices: number[]): number {
+  const n = indices.length;
+  if (n === 0) return 0;
+  if (n === 1) return Math.max(covMatrix[indices[0]][indices[0]], 0);
+
+  const variances = indices.map((i) => Math.max(covMatrix[i][i], 0));
+  if (variances.some((v) => v === 0)) return 0;
+  const inv = variances.map((v) => 1 / v);
+  const total = inv.reduce((a, b) => a + b, 0);
+  const w = inv.map((x) => x / total);
 
   // Portfolio variance = w' Σ_cluster w
   let portVar = 0;

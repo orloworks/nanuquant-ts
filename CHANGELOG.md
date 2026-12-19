@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.0 - 2026-12-19
+
+- Ported the allocation tilts, cash-aware HRP, cash overlay and backtests, volatility frontier, and walk-forward allocator from Trade Conductor. Added deterministic plateau sampling, drawdown limits, and per-point errors.
+- Added correlation and risk signals, rolling drawdown, Calmar, payoff and expectancy, return-based current drawdown, and TWR diagnostics.
+- Existing v3 calls keep their defaults. Relative tilts can now use a third, aligned baseline matrix in rebalance backtests and plateau sweeps. Local calendar grouping, open drawdown duration, position-preserving return conversions, and population covariance scaling are opt-in.
+
 ## 3.0.0 - 2026-12-19
 
 Breaking: removes an argument and config fields that nothing read. Code that did not pass them is unaffected; TypeScript code that passed them now fails to compile, and plain JavaScript callers have them ignored as before.

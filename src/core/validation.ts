@@ -155,3 +155,38 @@ export function validateProbability(
     throw new Error(`${name} must be between 0 and 1, got ${value}`);
   }
 }
+
+/**
+ * Whether a value is a missing observation: NaN, or null/undefined arriving from JSON.
+ *
+ * nanuquant never treats a missing observation as a zero return.
+ */
+export function isMissing(x: number | null | undefined): boolean {
+  return x === null || x === undefined || Number.isNaN(x);
+}
+/** Positional cleanup: keep every period, with null/undefined normalised to NaN. */
+export function normalizeMissing(data: number[]): number[] {
+  return data.map((x) => (isMissing(x) ? NaN : x));
+}
+/**
+ * Keep only the periods where every series has a value (listwise deletion), as the
+ * Python library's portfolio functions do. Used by the covariance estimators and
+ * HRP, which need one common set of periods across all assets.
+ *
+ * @param series - One array per asset, all the same length.
+ * @returns The same series restricted to the complete periods.
+ * @throws BenchmarkMismatchError if the series have different lengths.
+ */
+export function completeCases(series: number[][]): number[][] {
+  if (series.length === 0) return [];
+  const T = series[0].length;
+  // A ragged input is a misaligned one, not a gap: dropping the overhang would
+  // silently pair different periods across assets.
+  for (const row of series) validateBenchmarkMatch(series[0], row);
+  const keep: number[] = [];
+  for (let t = 0; t < T; t++) {
+    if (series.every((row) => !isMissing(row[t]))) keep.push(t);
+  }
+  if (keep.length === T) return series;
+  return series.map((row) => keep.map((t) => row[t]));
+}

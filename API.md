@@ -535,9 +535,11 @@ Decomposes returns into individual drawdown episodes with peak/trough/recovery t
 ### maxDrawdownDuration
 
 ```typescript
-function maxDrawdownDuration(returns: number[]): number
+function maxDrawdownDuration(returns: number[], options?: { includeOpen?: boolean }): number
 ```
-Duration (in periods) of the deepest drawdown episode.
+Duration in periods of the deepest drawdown episode. An unrecovered episode returns -1 by default. Pass `includeOpen: true` to count observed periods since its peak.
+
+`currentDrawdownFromReturns(returns)` gives the last observed drawdown as a nonpositive decimal, or 0 without data. The existing `currentDrawdown(prices)` indicator still returns an array of positive drawdown magnitudes.
 
 ### averageRecoveryTime
 
@@ -1309,10 +1311,18 @@ function rollingCagr(
 ```typescript
 function rollingWinRate(
   returns: number[],
-  options?: { rollingPeriod?: number }  // Default: 126
+  options?: { rollingPeriod?: number; excludeZeros?: boolean }  // Default: 126
 ): number[]
 ```
-Share of positive returns per window (a zero counts as a non-win).
+Share of positive returns per window. Zero counts as a non-win by default. Set `excludeZeros: true` to leave flat periods out of the denominator.
+
+### Rolling risk and expectancy
+
+`rollingMaxDrawdown`, `rollingCalmar`, `rollingPayoffRatio` and `rollingExpectancy` take a returns array and an optional `{ rollingPeriod }` (default 126). Each returns one number per input period. Incomplete windows and windows containing gaps give NaN.
+
+- Drawdown starts from unit capital in each window. Calmar divides annualized return by absolute maximum drawdown. It accepts `periodsPerYear` and `annualize` (default true).
+- Payoff is mean win divided by absolute mean loss, or 0 if either side is absent. Expectancy multiplies payoff by the win rate and defaults to `excludeZeros: true`.
+- `isMissing(value)` recognizes NaN, null and undefined.
 
 ### worstPeriods
 
@@ -1390,15 +1400,17 @@ Alias for cumulativeReturns.
 
 ### logReturns
 
+Both return conversions drop NaN by default. Set `preserveMissing: true` to keep gaps in place.
+
 ```typescript
-function logReturns(returns: number[]): number[]
+function logReturns(returns: number[], options?: { preserveMissing?: boolean }): number[]
 ```
 Convert simple returns to log returns: ln(1 + r).
 
 ### simpleReturns
 
 ```typescript
-function simpleReturns(logRets: number[]): number[]
+function simpleReturns(logRets: number[], options?: { preserveMissing?: boolean }): number[]
 ```
 Convert log returns to simple returns: exp(r) - 1.
 
@@ -1435,6 +1447,8 @@ interface SummaryStats {
 Summary of a sample, NaN values dropped. With no values, `count` is 0 and every other number is 0. `bins` must be a positive integer (else `MetricsError`). `distribution` computes each period's stats with it.
 
 **Dated functions** (`yearlyReturns`, `monthlyReturns`, `weeklyReturns`, `quarterlyReturns`, `distribution`, `periodReturns`, `monthlyReturnsMatrix`, `periodStats`, `trailingReturns`) throw if `returns` and `dates` differ in length, drop NaN returns together with their dates, and sort by date before grouping, so unsorted input gives the same result as sorted input. Each date falls in the period of its UTC calendar day: `new Date('2024-01-31')` is in January in every time zone.
+
+The yearly, quarterly, monthly and weekly grouping functions, `distribution`, `monthlyReturnsMatrix` and `periodReturns` also accept `utc: false` to use the host’s local calendar. The default remains UTC.
 
 ### yearlyReturns
 
@@ -1617,6 +1631,10 @@ function twr(entries: TwrEntry[]): number
 ```
 Time-Weighted Return: `prod_t (V_t - F_t) / V_{t-1} - 1`, so deposits and withdrawals do not count as performance. A missing (NaN or infinite) value is bridged: the sub-period runs from the last valid value to the next one, and the flows in between count against it. A missing transfer (undefined or NaN) is 0; an infinite transfer throws `MetricsError`. Returns 0 for fewer than 2 entries or a first value that is not positive and finite; -1 when the account is wiped out (a later period with no capital adds nothing); NaN for a negative value or flows that do not fit the values (a negative growth factor).
 
+### twrWithDiagnostics
+
+`twrWithDiagnostics(entries)` returns `{ value, diagnostics }`. Inspect `diagnostics.quality` (`exact`, `degraded` or `insufficient`), `validPeriods`, `totalPeriods` and `skippedPeriods`. Each skip records its index, reason, denominator, value and transfer. This estimate skips invalid periods and nonpositive flow-adjusted ending values. It can differ from `twr` on gaps, invalid flows or a total loss.
+
 ### mwr
 
 ```typescript
@@ -1688,20 +1706,22 @@ Lightweight matrix utilities. Cholesky includes auto-ridge for numerical stabili
 interface CovarianceResult {
   matrix: number[][];             // per period
   correlationMatrix: number[][];  // a zero-volatility asset: 0 off-diagonal, 1 on it
-  volatilities: number[];         // annualised, sqrt(cov_ii * 252)
+  volatilities: number[];         // annualised, sqrt(cov_ii * periodsPerYear)
   shrinkageIntensity: number;     // 0 for EWMA
 }
 
 function sampleCovMatrix(returnSeries: number[][]): number[][]
 function shrinkCovMatrix(
   returnSeries: number[][],
-  target?: 'diagonal' | 'constant_correlation'  // Default: 'diagonal'
+  target?: 'diagonal' | 'constant_correlation',  // Default: 'diagonal'
+  periodsPerYear?: number,  // 252
+  ddof?: 0 | 1  // 1
 ): CovarianceResult
-function ewmaCovMatrix(returnSeries: number[][], halfLife?: number /* 63 */): CovarianceResult
+function ewmaCovMatrix(returnSeries: number[][], halfLife?: number /* 63 */, periodsPerYear?: number /* 252 */): CovarianceResult
 ```
 `returnSeries[i]` holds asset i's returns, all the same length. A period where any asset is NaN is dropped for every asset (never zero-filled); fewer than 2 complete periods, or series of different lengths, throw `MetricsError`.
 - `sampleCovMatrix` - sample covariance, ddof 1.
-- `shrinkCovMatrix` - Ledoit-Wolf shrinkage `delta F + (1 - delta) S` toward the diagonal of sample variances, or toward the constant-correlation target (sample variances, every correlation set to the average), with `delta = clip((pi - rho) / (gamma T), 0, 1)` from the papers' 1/T moments (Ledoit & Wolf 2003, 2004; the constant-correlation `rho` includes the Appendix B theta terms). The matrix is scaled by T/(T-1), so its diagonal is the ddof-1 variance. A target equal to the sample up to rounding (`gamma <= 1e-20 ||S||^2`, e.g. constant correlation with two assets) gives `delta = 1`. An unknown target throws `MetricsError`.
+- `shrinkCovMatrix` - Ledoit-Wolf shrinkage `delta F + (1 - delta) S` toward the diagonal of sample variances, or toward the constant-correlation target (sample variances, every correlation set to the average), with `delta = clip((pi - rho) / (gamma T), 0, 1)` from the papers' 1/T moments (Ledoit & Wolf 2003, 2004; the constant-correlation `rho` includes the Appendix B theta terms). By default the matrix is scaled by T/(T-1), so its diagonal is the ddof-1 variance. A target equal to the sample up to rounding (`gamma <= 1e-20 ||S||^2`, e.g. constant correlation with two assets) gives `delta = 1`. Pass `ddof: 0` as the fourth argument (e.g. `shrinkCovMatrix(rows, "constant_correlation", 252, 0)`) to use the unscaled population estimate. An unknown target throws `MetricsError`.
 - `ewmaCovMatrix` - exponentially weighted, zero mean (RiskMetrics): weights `lambda^(T-1-t)`, `lambda = exp(-ln 2 / halfLife)`. A `halfLife` that is not positive throws `MetricsError`.
 
 ### Allocation Methods
@@ -1717,11 +1737,27 @@ function hrp(returnSeries: number[][], precomputedCov?: number[][]): number[]
 - `riskParity` - Iterative fixed-point solve for equal risk contribution on a covariance matrix (defaults `maxIter = 100`, `tol = 1e-8`); a note is pushed to `warnings` when it does not converge
 - `hrp` - Hierarchical Risk Parity using Ward linkage clustering, from one return series per asset; pass `precomputedCov` to reuse a covariance matrix
 
+### Cash-aware HRP and tilts
+
+`cashAwareHrp(rows, covariance?, periodsPerYear = 252, cashVolThreshold = 0.01)` weights clusters by inverse variance after removing sleeves below the annualized volatility threshold. If all sleeves qualify as cash, weights are equal. Use `cashSleeveMask(covariance, periodsPerYear, threshold?)` to inspect the mask. The default cutoff is `HRP_CASH_VOL_THRESHOLD`.
+
+One- and two-argument `hrp` calls retain v3 weighting. Supplying a third or fourth argument selects cash-aware HRP, as does setting `periodsPerYear` or `cashVolThreshold` for the pipeline's HRP method. All four new allocation methods use cash-aware HRP as their baseline.
+
+- `ewmaWinRate(returns, halfLife)` and `ewmaPayoffRatio(returns, halfLife)` feed `winRateRecencyWeights(rows, { baseline, halfLife, tiltStrength, temperature })`.
+- `sharpeTiltWeights`, `sortinoTiltWeights` and `calmarTiltWeights` accept rows and options with `baseline`, optional `mode`, `backtestReturns`, `minLiveHistory`, `periodsPerYear`, `tiltStrength`, `temperature` and `cashSleeves`. They return weights, fallback and exclusion flags, and a degeneracy indicator.
+- `tiltAllocate(scores, { baseline, tiltStrength, ...options })` blends baseline weights with softmax weights from custom scores. Strength 0 keeps the baseline, and 1 selects the full tilt.
+
 ### Rebalance Pipeline
 
 ```typescript
 interface PipelineConfig {
-  allocationMethod: 'equal_weight' | 'inverse_volatility' | 'risk_parity' | 'hrp' | 'custom';
+  allocationMethod: 'equal_weight' | 'inverse_volatility' | 'risk_parity' | 'hrp' | 'custom'
+    | 'win_rate_recency' | 'sharpe_tilt' | 'sortino_tilt' | 'calmar_tilt';
+  covarianceDdof?: 0 | 1;
+  tiltMode?: 'live' | 'delta' | 'ratio';
+  tiltStrength?: number; tiltTemperature?: number; tiltLookbackDays?: number;
+  winRateHalfLife?: number; winRateTiltStrength?: number; winRateTemperature?: number;
+  minLiveHistory?: number; periodsPerYear?: number; cashVolThreshold?: number;
   covarianceMethod: 'sample' | 'ledoit_wolf' | 'ewma';
   ewmaHalfLife: number;
   minWeight: number;
@@ -1733,6 +1769,7 @@ interface PipelineConfig {
 interface PipelineData {
   returnSeries: number[][];  // returnSeries[i]: strategy i's returns over the lookback window
   currentWeights: number[];  // for the drift gate
+  backtestReturns?: number[][];
   targetWeights?: number[];  // for 'custom'
 }
 
@@ -1757,6 +1794,7 @@ interface RebalanceBacktestConfig extends PipelineConfig {
   rebalanceFrequency: 'weekly' | 'monthly' | 'quarterly' | 'semiannual' | 'annual';
   transactionCostBps: number;
   initialCapital: number;
+  backtestReturns?: number[][];
   targetWeights?: number[];  // for 'custom'
 }
 
@@ -1783,10 +1821,50 @@ interface RebalanceBacktestResult {
 
 function runRebalanceBacktest(
   config: RebalanceBacktestConfig,
-  strategyReturns: number[][]  // strategyReturns[i][t]: strategy i, day t
+  strategyReturns: number[][],  // strategyReturns[i][t]: strategy i, day t
+  backtestReturns?: number[][]
 ): RebalanceBacktestResult
 ```
 Walk-forward rebalance backtester. No look-ahead bias. Tracks transaction costs, rebalance events, and provides buy-and-hold baseline.
+
+Use `tiltMode: "live"` (default) for scores from observed returns. For `"delta"` or `"ratio"`, pass a baseline matrix with the same strategies and dates as the third argument. The pipeline compares each score with its baseline by subtraction or division. Inspect `usedAbsoluteFallback` for short histories and `excludedByBacktestSign` for near-zero or negative ratio denominators.
+
+### Efficient frontier and walk-forward testing
+
+```typescript
+const frontier = generateEfficientFrontier(rows, optimizer, {
+  riskAxis: "volatility", nPoints: 25, minWeight: 0, maxWeight: 1,
+});
+const target = optimizeAtTargetRisk(rows, optimizer, 0.15);
+const oos = runWalkForward(rows, ({ trainReturns }) => cashAwareHrp(trainReturns), {
+  trainDays: 252, testDays: 21,
+});
+```
+
+`rows` has one return series per asset. `optimizer` is an `OptimizerConfig`. The frontier uses complete periods and buy-and-hold returns. Only annualized volatility is supported as a risk axis. Target volatility is a penalty in the objective, so inspect achieved volatility in the metrics. The frontier also reports the minimum-volatility, maximum-return and maximum-Sharpe indices and an equal-weight reference.
+
+`runWalkForward` passes each training slice to the allocator and holds its weights over the next test slice. It returns window metrics, stitched test returns and equity, in-sample and out-of-sample metrics, and overfitting flags. `minTrainDays` defaults to 252. `stepDays` defaults to `testDays`. Shorter steps repeat overlapping observations in the stitched series.
+
+### Cash overlay and signals
+
+`correlationOrNull(x, y)` returns null for insufficient paired data or zero variance. `correlationExcess(rows, options)` measures how far mean pairwise EWMA correlation exceeds its trailing median. `correlationExcessSeries` computes the signal at each index using only earlier periods. Options are `window`, `lambda` and `baselineDays`.
+
+```typescript
+const signals = {
+  correlationExcess: correlationExcess(rows).value,
+  sharpeDecay: sharpeDecay(bookReturns).value,
+  breadthCollapse: breadthCollapse(rows).value,
+  drawdownBrake: drawdownBrake(equity).value,
+};
+const decision = cashOverlay(signals, { profile: "moderate", maxCash: 0.85 });
+const schedule = [{ dayIndex: 0, weights: startingWeights }];
+const replay = cashOverlayBacktest(rows, startingWeights, schedule, "moderate");
+const profiles = runMultiProfileBacktest(rows, startingWeights, schedule);
+```
+
+`cashOverlay` returns the cash fraction, trigger and composite signal. `CASH_OVERLAY_PROFILES` defines conservative, moderate and aggressive multipliers. Replay compares equity with and without the overlay and reports drag, drawdown, trigger counts and time in cash. The schedule determines holdings. The second argument is retained for compatibility and is ignored, so include a day-zero entry to start invested.
+
+`counterfactualEquity(rows, history, { dates })` reconstructs fully invested equity from dated `{ date, weights }` entries. Without dates, entry index determines activation day.
 
 ### Optimizer
 
@@ -1835,9 +1913,14 @@ interface PlateauSweepConfig {
   frequencies: RebalanceBacktestConfig['rebalanceFrequency'][];
   maxWeights: number[];
   driftThresholds: number[];
-  ewmaHalfLifes: number[];         // swept only for risk_parity and hrp
+  ewmaHalfLifes: number[];         // risk parity, HRP and tilts
   transactionCosts?: number[];     // bps, default [5]
   maxGridPoints?: number;          // default 2000
+  gridMode?: 'legacy' | 'sample';
+  covarianceDdof?: 0 | 1;
+  tiltMode?: 'live' | 'delta' | 'ratio';
+  cashVolThreshold?: number; periodsPerYear?: number;
+  maxDrawdownLimit?: number;
   covarianceMethod?: PipelineConfig['covarianceMethod']; // default 'ledoit_wolf'
   minWeight?: number;              // default 0.02
   initialCapital?: number;         // default 100000
@@ -1852,6 +1935,9 @@ interface GridPoint {
 }
 
 interface PlateauAnalysis {
+  failures?: GridFailure[];
+  totalGridPoints?: number;
+  sampled?: boolean;
   grid: GridPoint[];
   bestPoint: GridPoint;
   robustnessScore: number;
@@ -1863,9 +1949,11 @@ interface PlateauAnalysis {
 }
 
 function generateGrid(sweep: PlateauSweepConfig): RebalanceBacktestConfig[]
-function runPlateauSweep(sweep: PlateauSweepConfig, strategyReturns: number[][]): PlateauAnalysis
+function runPlateauSweep(sweep: PlateauSweepConfig, strategyReturns: number[][], backtestReturns?: number[][]): Required<PlateauAnalysis>
 ```
 Parameter grid search across allocation methods. Picks the best Sharpe among points with a max drawdown better than -25% (all points if none qualify), computes robustness metrics (plateau width, smoothness, worst-case ratio).
+
+Set `maxDrawdownLimit` to change the cutoff. The default grid keeps v3 ordering and truncation. Set `gridMode: "sample"` for reproducible sampling across methods and to vary half-lives only for EWMA covariance. Results include `totalGridPoints`, `sampled` and `failures` with the parameters and reason for each failed point.
 
 ### Trust Haircut
 

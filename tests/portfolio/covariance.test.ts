@@ -1,3 +1,4 @@
+import { isClose, loadExpected, TOLERANCES } from "../helpers";
 import { describe, it, expect } from 'vitest';
 import { sampleCovMatrix, shrinkCovMatrix, ewmaCovMatrix } from '../../src/portfolio/covariance';
 
@@ -76,5 +77,64 @@ describe('covariance estimation', () => {
       expect(result.volatilities.length).toBe(2);
       expect(result.volatilities[0]).toBeGreaterThan(0);
     });
+  });
+});
+
+
+interface LedoitWolfCase {
+  series: number[][];
+  shrinkage: number;
+  matrix: number[][];
+}
+describe("Ledoit-Wolf reference", () => {
+    it.each(["long", "short"])(
+      "constant_correlation matches Ledoit & Wolf covCor.m (%s sample)",
+      (name) => {
+        const ref =
+          loadExpected<Record<string, LedoitWolfCase>>("ledoit_wolf")[name];
+        const result = shrinkCovMatrix(ref.series, "constant_correlation", 252, 0);
+        const sample = shrinkCovMatrix(ref.series, "constant_correlation");
+        const t = ref.series[0].length;
+        expect(
+          isClose(result.shrinkageIntensity, ref.shrinkage, TOLERANCES.TIGHT),
+          `${result.shrinkageIntensity} vs ${ref.shrinkage}`,
+        ).toBe(true);
+        for (let i = 0; i < ref.matrix.length; i++) {
+          for (let j = 0; j < ref.matrix.length; j++) {
+            expect(
+              isClose(sample.matrix[i][j], ref.matrix[i][j] * t / (t - 1), TOLERANCES.TIGHT),
+            ).toBe(true);
+            expect(
+              isClose(result.matrix[i][j], ref.matrix[i][j], TOLERANCES.TIGHT),
+            ).toBe(true);
+          }
+        }
+      },
+    );
+
+});
+describe("covariance with missing returns", () => {
+  const a = [0.01, -0.02, 0.015, -0.01, 0.02, 0.005, -0.015, 0.01];
+  const b = [-0.005, 0.01, -0.008, 0.015, -0.01, 0.02, 0.003, -0.012];
+  const gapA = a.slice();
+  gapA[3] = NaN;
+  const dropped = (x: number[]) => x.filter((_, i) => i !== 3);
+
+  it("rejects series of different lengths instead of truncating them", () => {
+    expect(() => sampleCovMatrix([a, b.slice(1)])).toThrow();
+    expect(() => shrinkCovMatrix([a, b.slice(1)])).toThrow();
+    expect(() => ewmaCovMatrix([a, b.slice(1)])).toThrow();
+  });
+
+  it("every estimator drops a period missing in any asset, never zero-fills it", () => {
+    expect(sampleCovMatrix([gapA, b])).toEqual(
+      sampleCovMatrix([dropped(a), dropped(b)]),
+    );
+    expect(shrinkCovMatrix([gapA, b]).matrix).toEqual(
+      shrinkCovMatrix([dropped(a), dropped(b)]).matrix,
+    );
+    expect(ewmaCovMatrix([gapA, b], 5).matrix).toEqual(
+      ewmaCovMatrix([dropped(a), dropped(b)], 5).matrix,
+    );
   });
 });

@@ -64,7 +64,10 @@ export function sampleCovMatrix(returnSeries: number[][]): number[][] {
 }
 
 /** Correlations (zero-vol asset: 0 off-diagonal, 1 on it) and annualised vols. */
-function result(cov: number[][], shrinkage: number): CovarianceResult {
+function result(cov: number[][], shrinkage: number, periodsPerYear: number): CovarianceResult {
+  if (!Number.isFinite(periodsPerYear) || periodsPerYear <= 0) {
+    throw new MetricsError("periodsPerYear must be finite and positive");
+  }
   const n = cov.length;
   const vols = matGetDiag(cov).map((v) => Math.sqrt(Math.max(v, 0)));
   const corr = matCreate(n, n);
@@ -77,7 +80,7 @@ function result(cov: number[][], shrinkage: number): CovarianceResult {
   return {
     matrix: cov,
     correlationMatrix: corr,
-    volatilities: vols.map((v) => v * Math.sqrt(252)),
+    volatilities: vols.map((v) => v * Math.sqrt(periodsPerYear)),
     shrinkageIntensity: shrinkage,
   };
 }
@@ -88,20 +91,25 @@ function result(cov: number[][], shrinkage: number): CovarianceResult {
  * `Σ = δF + (1−δ)S`, `δ = clip((π − ρ) / (γT), 0, 1)` (Ledoit & Wolf 2003, 2004),
  * with the papers' 1/T moments throughout. For the constant-correlation target ρ
  * includes the θ terms of Ledoit & Wolf (2004, Appendix B). The returned matrix is
- * scaled by T/(T−1), so its diagonal equals the ddof-1 variances; δ and the
+ * scaled by T/(T−1) by default, so its diagonal equals the ddof-1 variances; δ and the
  * correlations are unchanged by that scaling. When the target equals the sample up
  * to rounding (γ ≤ 1e-20·‖S‖²), δ = 1.
  *
  * @param returnSeries - returnSeries[i] = array of T returns for asset i.
  * @param target - 'diagonal' (sample variances) or 'constant_correlation'
  *   (sample variances, every correlation set to the average sample correlation).
+ * @param periodsPerYear - Annualization of reported volatility. Default: 252.
+ * @param ddof - 1 for sample scaling, 0 for the original 1/T estimate.
  * @throws MetricsError if fewer than two periods have every asset present, or the
  *   target is unknown.
  */
 export function shrinkCovMatrix(
   returnSeries: number[][],
-  target: 'diagonal' | 'constant_correlation' = 'diagonal'
+  target: 'diagonal' | 'constant_correlation' = 'diagonal',
+  periodsPerYear = 252,
+  ddof: 0 | 1 = 1
 ): CovarianceResult {
+  if (ddof !== 0 && ddof !== 1) throw new MetricsError("ddof must be 0 or 1");
   if (target !== 'diagonal' && target !== 'constant_correlation') {
     throw new MetricsError(`target must be 'diagonal' or 'constant_correlation', got '${String(target)}'`);
   }
@@ -165,9 +173,9 @@ export function shrinkCovMatrix(
   }
   const degenerate = gamma <= 1e-20 * sNorm; // target is S up to rounding
   const delta = degenerate ? 1 : Math.min(1, Math.max(0, (pi - rho) / (gamma * T)));
-  const scale = T / (T - 1);
+  const scale = T / (T - ddof);
   const shrunk = f.map((row, i) => row.map((fij, j) => (delta * fij + (1 - delta) * s[i][j]) * scale));
-  return result(shrunk, delta);
+  return result(shrunk, delta, periodsPerYear);
 }
 
 /**
@@ -182,7 +190,8 @@ export function shrinkCovMatrix(
  */
 export function ewmaCovMatrix(
   returnSeries: number[][],
-  halfLife: number = 63
+  halfLife: number = 63,
+  periodsPerYear = 252
 ): CovarianceResult {
   if (!(halfLife > 0)) throw new MetricsError(`halfLife must be positive, got ${halfLife}`);
   const series = completeCases(returnSeries);
@@ -212,5 +221,5 @@ export function ewmaCovMatrix(
     }
   }
 
-  return result(cov, 0);
+  return result(cov, 0, periodsPerYear);
 }

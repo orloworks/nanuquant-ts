@@ -14,7 +14,7 @@
 import { RollingGreeks } from '../types';
 import { getConfig } from '../config';
 import { getAnnualizationFactor, mean, std, sum } from './utils';
-import { validateReturns, validateBenchmarkMatch, validateWindow } from './validation';
+import { isMissing, normalizeMissing, validateReturns, validateBenchmarkMatch, validateWindow } from './validation';
 import { excessReturns } from './returns';
 import type { RiskFree } from './returns';
 
@@ -393,7 +393,8 @@ export function worstPeriods(
  * @param returns - Period returns.
  * @param options - Optional parameters.
  * @param options.rollingPeriod - Window size. Default: 126.
- * @returns `count(r > 0) / rollingPeriod` per window: a zero return counts as a period
+ * @param options.excludeZeros - Drop flat periods from the denominator. Default: false.
+ * @returns By default, `count(r > 0) / rollingPeriod` per window: a zero return counts as a period
  *   but not as a win (unlike {@link winRate}, which drops zeros).
  *
  * @example
@@ -403,25 +404,32 @@ export function worstPeriods(
  */
 export function rollingWinRate(
   returns: number[],
-  options: { rollingPeriod?: number } = {}
+  options: { rollingPeriod?: number; excludeZeros?: boolean } = {},
 ): number[] {
   const validated = validateReturns(returns, { allowEmpty: true, dropNaN: false });
-  const { rollingPeriod = 126 } = options;
-  validateWindow(rollingPeriod, 'rollingPeriod');
-  const result: number[] = new Array(validated.length).fill(NaN);
+  const { rollingPeriod = 126, excludeZeros = false } = options;
 
-  for (let i = rollingPeriod - 1; i < validated.length; i++) {
-    let wins = 0;
-    let missing = false;
-    for (let j = i - rollingPeriod + 1; j <= i; j++) {
-      const r = validated[j];
-      if (Number.isNaN(r)) {
-        missing = true;
-        break;
-      }
-      if (r > 0) wins++;
+  validateWindow(rollingPeriod, 'rollingPeriod');
+  if (validated.length < rollingPeriod) {
+    return new Array<number>(validated.length).fill(NaN);
+  }
+
+  const result: number[] = new Array(validated.length).fill(NaN);
+  let wins = 0;
+  let flat = 0;
+  let missing = 0;
+  const add = (x: number, d: number): void => {
+    if (isMissing(x)) missing += d;
+    else if (x > 0) wins += d;
+    else if (x === 0) flat += d;
+  };
+  for (let i = 0; i < validated.length; i++) {
+    add(validated[i], 1);
+    if (i >= rollingPeriod) add(validated[i - rollingPeriod], -1);
+    if (i >= rollingPeriod - 1) {
+      const counted = excludeZeros ? rollingPeriod - flat : rollingPeriod;
+      result[i] = missing > 0 ? NaN : counted > 0 ? wins / counted : 0;
     }
-    if (!missing) result[i] = wins / rollingPeriod;
   }
 
   return result;
@@ -570,4 +578,258 @@ export function rollingGreeks(
   }
 
   return { alpha: alphaResult, beta: betaResult };
+}
+
+/** Whether `arr[start..end]` (inclusive) contains a missing value. */
+function windowHasMissing(arr: number[], start: number, end: number): boolean {
+  for (let j = start; j <= end; j++) {
+    if (isMissing(arr[j])) return true;
+  }
+  return false;
+}
+/** Start each rolling window at unit capital. Ruin cannot be reversed by later returns. */
+function windowDrawdown(returns: number[], end: number, size: number) {
+  let equity = 1;
+  let peak = 1;
+  let minDD = 0;
+  for (let i = end - size + 1; i <= end; i++) {
+    equity *= 1 + returns[i];
+    if (equity <= 0) return { equity: 0, minDD: -1 };
+    peak = Math.max(peak, equity);
+    minDD = Math.min(minDD, equity / peak - 1);
+  }
+  return { equity, minDD };
+}
+
+/**
+ * Calculate rolling maximum drawdown.
+ *
+ * For each window, builds the equity curve via cumulative product of (1 + r),
+ * tracks the running max, and reports the minimum of (equity / runningMax - 1)
+ * over the window. All finite values are <= 0.
+ *
+ * Returns `0` (not `NaN`) for windows with no drawdown — consistent with
+ * point `maxDrawdown`. This is locked behavior.
+ *
+ * @param returns - Period returns.
+ * @param options - Optional parameters.
+ * @param options.rollingPeriod - Window size. Default: 126.
+ * @returns Array of rolling max drawdowns (first windowSize-1 values are NaN).
+ *          All NaN if input length < windowSize (the output keeps the input's length).
+ *
+ * @example
+ * ```ts
+ * const returns = [0.05, -0.10, 0.03, -0.05, 0.02];
+ * rollingMaxDrawdown(returns, { rollingPeriod: 5 });
+ * ```
+ */
+export function rollingMaxDrawdown(
+  returns: number[],
+  options: { rollingPeriod?: number } = {},
+): number[] {
+  const validated = normalizeMissing(returns);
+  const { rollingPeriod = 126 } = options;
+
+  validateWindow(rollingPeriod, 'rollingPeriod');
+  if (validated.length < rollingPeriod) {
+    return new Array<number>(validated.length).fill(NaN);
+  }
+
+  const result: number[] = new Array(validated.length).fill(NaN);
+
+  for (let i = rollingPeriod - 1; i < validated.length; i++) {
+    if (windowHasMissing(validated, i - rollingPeriod + 1, i)) continue;
+    const { minDD } = windowDrawdown(validated, i, rollingPeriod);
+    result[i] = minDD;
+  }
+
+  return result;
+}
+
+/**
+ * Calculate rolling Calmar ratio (annualized return / |max drawdown|) over each window.
+ *
+ * Window cumulative return is computed via cumulative product of (1 + r).
+ * When `annualize` is true, the cumulative return is annualized via
+ * `(1 + cumRet)^(periodsPerYear / rollingPeriod) - 1`.
+ *
+ * Edge cases:
+ * - Rolling max drawdown exactly 0 with positive return → `Infinity`.
+ * - Both rolling return and drawdown are 0 → `0`.
+ *
+ * @param returns - Period returns.
+ * @param options - Optional parameters.
+ * @param options.rollingPeriod - Window size. Default: 126.
+ * @param options.periodsPerYear - Periods per year for annualization. Default: global config (252).
+ * @param options.annualize - Whether to annualize the window return. Default: true.
+ * @returns Array of rolling Calmar ratios (first windowSize-1 values are NaN).
+ *          All NaN if input length < windowSize (the output keeps the input's length).
+ *
+ * @example
+ * ```ts
+ * const returns = [0.01, -0.02, 0.015, -0.01, 0.02, ...];
+ * rollingCalmar(returns, { rollingPeriod: 126 });
+ * ```
+ */
+export function rollingCalmar(
+  returns: number[],
+  options: {
+    rollingPeriod?: number;
+    periodsPerYear?: number;
+    annualize?: boolean;
+  } = {},
+): number[] {
+  const validated = normalizeMissing(returns);
+  const {
+    rollingPeriod = 126,
+    periodsPerYear = getConfig().periodsPerYear,
+    annualize = true,
+  } = options;
+
+  validateWindow(rollingPeriod, 'rollingPeriod');
+  if (validated.length < rollingPeriod) {
+    return new Array<number>(validated.length).fill(NaN);
+  }
+
+  const annFactor = getAnnualizationFactor(periodsPerYear);
+  const result: number[] = new Array(validated.length).fill(NaN);
+
+  for (let i = rollingPeriod - 1; i < validated.length; i++) {
+    if (windowHasMissing(validated, i - rollingPeriod + 1, i)) continue;
+    const { minDD, equity } = windowDrawdown(validated, i, rollingPeriod);
+
+    const windowReturn = annualize ? Math.pow(equity, annFactor / rollingPeriod) - 1 : equity - 1;
+
+    if (minDD === 0) {
+      result[i] = windowReturn > 0 ? Infinity : 0.0;
+    } else {
+      result[i] = windowReturn / Math.abs(minDD);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Calculate rolling payoff ratio (avgWin / |avgLoss|) over each window.
+ *
+ * Returns `0` when there are no losses in the window (consistent with the
+ * locked spec for the rolling variant).
+ *
+ * @param returns - Period returns.
+ * @param options - Optional parameters.
+ * @param options.rollingPeriod - Window size. Default: 126.
+ * @returns Array of rolling payoff ratios (first windowSize-1 values are NaN).
+ *          All NaN if input length < windowSize (the output keeps the input's length).
+ *
+ * @example
+ * ```ts
+ * const returns = [0.02, -0.01, 0.03, -0.01, 0.04];
+ * rollingPayoffRatio(returns, { rollingPeriod: 5 });
+ * ```
+ */
+export function rollingPayoffRatio(
+  returns: number[],
+  options: { rollingPeriod?: number } = {},
+): number[] {
+  const validated = normalizeMissing(returns);
+  const { rollingPeriod = 126 } = options;
+
+  validateWindow(rollingPeriod, 'rollingPeriod');
+  if (validated.length < rollingPeriod) {
+    return new Array<number>(validated.length).fill(NaN);
+  }
+
+  const result: number[] = new Array(validated.length).fill(NaN);
+
+  for (let i = rollingPeriod - 1; i < validated.length; i++) {
+    if (windowHasMissing(validated, i - rollingPeriod + 1, i)) continue;
+    let winSum = 0;
+    let winCount = 0;
+    let lossSum = 0;
+    let lossCount = 0;
+    for (let j = i - rollingPeriod + 1; j <= i; j++) {
+      const r = validated[j];
+      if (r > 0) {
+        winSum += r;
+        winCount++;
+      } else if (r < 0) {
+        lossSum += r;
+        lossCount++;
+      }
+    }
+
+    if (lossCount === 0 || winCount === 0) {
+      result[i] = 0;
+    } else {
+      const avgW = winSum / winCount;
+      const avgL = lossSum / lossCount;
+      result[i] = avgW / Math.abs(avgL);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Calculate rolling expectancy (winRate × payoffRatio) over each window.
+ *
+ * @param returns - Period returns.
+ * @param options - Optional parameters.
+ * @param options.rollingPeriod - Window size. Default: 126.
+ * @param options.excludeZeros - Leave flat periods out of the win rate, as
+ *   `rollingWinRate` does. Default: true.
+ * @returns Array of rolling expectancy values (first windowSize-1 values are NaN).
+ *          All NaN if input length < windowSize (the output keeps the input's length).
+ *
+ * @example
+ * ```ts
+ * const returns = [0.02, -0.01, 0.03, -0.01, 0.04];
+ * rollingExpectancy(returns, { rollingPeriod: 5 });
+ * ```
+ */
+export function rollingExpectancy(
+  returns: number[],
+  options: { rollingPeriod?: number; excludeZeros?: boolean } = {},
+): number[] {
+  const validated = normalizeMissing(returns);
+  const { rollingPeriod = 126, excludeZeros = true } = options;
+
+  validateWindow(rollingPeriod, 'rollingPeriod');
+  if (validated.length < rollingPeriod) {
+    return new Array<number>(validated.length).fill(NaN);
+  }
+
+  const result: number[] = new Array(validated.length).fill(NaN);
+
+  for (let i = rollingPeriod - 1; i < validated.length; i++) {
+    if (windowHasMissing(validated, i - rollingPeriod + 1, i)) continue;
+    let winSum = 0;
+    let winCount = 0;
+    let lossSum = 0;
+    let lossCount = 0;
+    for (let j = i - rollingPeriod + 1; j <= i; j++) {
+      const r = validated[j];
+      if (r > 0) {
+        winSum += r;
+        winCount++;
+      } else if (r < 0) {
+        lossSum += r;
+        lossCount++;
+      }
+    }
+
+    const counted = excludeZeros ? winCount + lossCount : rollingPeriod;
+    const winRateVal = counted > 0 ? winCount / counted : 0;
+    let payoff: number;
+    if (lossCount === 0 || winCount === 0) {
+      payoff = 0;
+    } else {
+      payoff = winSum / winCount / Math.abs(lossSum / lossCount);
+    }
+
+    result[i] = winRateVal * payoff;
+  }
+
+  return result;
 }
