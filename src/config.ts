@@ -12,11 +12,14 @@ export interface MetricsConfigOptions {
   riskFreeRate?: number;
   /** Number of trading periods per year for annualization. Default: 252 */
   periodsPerYear?: number;
-  /** Expected frequency of return data. Default: "D" */
+  /** Expected frequency of return data. Default: "D"
+   * @deprecated No function reads it; it will be removed in the next major version. */
   frequency?: FrequencyType;
-  /** Confidence level for Value at Risk calculations. Default: 0.95 */
+  /** Confidence level for Value at Risk calculations. Default: 0.95
+   * @deprecated No function reads it; pass `confidence` to the VaR function. */
   varConfidence?: number;
-  /** Default window size for rolling calculations. Default: 252 */
+  /** Default window size for rolling calculations. Default: 252
+   * @deprecated No function reads it; pass the window to the rolling function. */
   rollingWindow?: number;
   /** Minimum Acceptable Return for Sortino ratio and related metrics. Default: 0.0 */
   mar?: number;
@@ -32,11 +35,11 @@ export class MetricsConfig {
   public readonly riskFreeRate: number;
   /** Number of trading periods per year for annualization. */
   public readonly periodsPerYear: number;
-  /** Expected frequency of return data. */
+  /** @deprecated No function reads it. */
   public readonly frequency: FrequencyType;
-  /** Confidence level for Value at Risk calculations. */
+  /** @deprecated No function reads it; pass `confidence` to the VaR function. */
   public readonly varConfidence: number;
-  /** Default window size for rolling calculations. */
+  /** @deprecated No function reads it; pass the window to the rolling function. */
   public readonly rollingWindow: number;
   /** Minimum Acceptable Return for Sortino ratio and related metrics. */
   public readonly mar: number;

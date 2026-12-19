@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.11.0 - 2026-12-18
+
+Matches Python nanuquant 0.15.0: the same windows, draws and PIT values.
+
+### Added
+- `monteCarloCalibration(returns, { train, test, step, embargo, mode, nSims = 2000, method, blockLength, seed = 42 })`: walk-forward calibration of `monteCarlo`. Each window simulates on its train slice with a horizon of the test length and reports where the realised test return falls among the simulated final returns: `pit` (mid-rank), `realized`, `simulatedMedian` and `blockLengths` per window, plus `coverage50` and `coverage90` (share of windows inside the simulated p25 to p75 and p5 to p95), `meanPit` and `ksStatistic` (Kolmogorov-Smirnov distance of the PIT values from uniform). Window `w` draws with seed `splitmix64(seed, w)`. Throws `InsufficientDataError` when no window fits. Type `MonteCarloCalibration`.
+
+### Deprecated
+- `MetricsConfig` fields `frequency`, `varConfidence` and `rollingWindow`: no function reads them. Pass the value to the function instead (`varMetric(returns, { confidence })`, a rolling function's `window`).
+
 ## 2.10.0 - 2026-12-18
 
 All of these match Python nanuquant 0.14.0 (rtol 1e-8).

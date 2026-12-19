@@ -1048,6 +1048,28 @@ function monteCarlo(
 ```
 Bootstrap paths from historical returns. Each path compounds `wealth = cumprod(max(1 + r, 0))`, so -100% or worse is ruin and the path stays at -1. Drawdowns are measured from a peak that starts at 1.0; `returnToVol` is annualised compound return over annualised sample volatility (0 when the volatility is 0). `bands` holds `day` (0 to `horizon`) and one column per percentile, named like `p5` or `p2.5`, of the cumulative return across paths. Defaults: 10000 paths, horizon = number of returns, percentiles `[5, 25, 50, 75, 95]`, 252 periods/year; `paths` only with `returnPaths: true`. 10000 x 252 paths take about 0.3 s.
 
+### monteCarloCalibration
+
+```typescript
+interface MonteCarloCalibration {
+  windows: [number, number, number, number][];
+  realized: number[];
+  simulatedMedian: number[];
+  pit: number[];
+  blockLengths: number[];
+  coverage50: number;
+  coverage90: number;
+  meanPit: number;
+  ksStatistic: number;
+}
+function monteCarloCalibration(
+  returns: number[],
+  options: { train: number; test: number; step?: number; embargo?: number; mode?: 'rolling' | 'expanding';
+             nSims?: number; method?: ResampleMethod; blockLength?: number; seed?: number | bigint }
+): MonteCarloCalibration
+```
+Are the Monte Carlo bands honest? For each `walkForwardWindows` window, runs `monteCarlo` on the train slice with a horizon of the test length (seed `splitmix64(seed, w)` for window `w`) and places the realised test return, `prod(max(1 + r, 0)) - 1`, among the simulated final returns: `pit` is its mid-rank, `(below + 0.5 * equal) / nSims`. Calibrated simulations give PIT values near Uniform(0, 1): `meanPit` near 0.5, `coverage50` (realised inside simulated p25 to p75) near 0.5, `coverage90` (inside p5 to p95) near 0.9, and a small `ksStatistic` (Kolmogorov-Smirnov distance from uniform). A low mean PIT means the simulation was too optimistic; low coverage means the bands are too narrow. No p-value: overlapping windows make the PIT values dependent. NaN returns are dropped before windowing. Default 2000 paths per window. Throws `InsufficientDataError` when no window fits.
+
 ---
 
 ## Correlation Metrics

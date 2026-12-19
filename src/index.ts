@@ -250,6 +250,7 @@ export type {
   SpaResult,
   RomanoWolfResult,
   MonteCarloResult,
+  MonteCarloCalibration,
 } from "./core/resampling";
 export {
   optimalBlockLength,
@@ -260,6 +261,7 @@ export {
   spaTest,
   romanoWolf,
   monteCarlo,
+  monteCarloCalibration,
 } from "./core/resampling";
 
 // Portfolio optimization

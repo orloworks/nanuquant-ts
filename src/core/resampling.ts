@@ -30,6 +30,7 @@
 
 import { InsufficientDataError, MetricsError } from '../exceptions';
 import { splitmix64, toSeed, Xoshiro128 } from '../stats/rng';
+import { walkForwardWindows } from './oos';
 import { alignPair, validateReturns } from './validation';
 
 export type ResampleMethod = 'stationary' | 'circular' | 'iid';
@@ -1053,3 +1054,143 @@ export function monteCarlo(
   };
 }
 
+/** Result of {@link monteCarloCalibration}. Per-window arrays follow `windows`. */
+export interface MonteCarloCalibration {
+  /** `[trainStart, trainEnd, testStart, testEnd]` per window, as {@link walkForwardWindows}. */
+  windows: [number, number, number, number][];
+  /** Realised cumulative return of each test slice. */
+  realized: number[];
+  /** Median simulated final return of each window. */
+  simulatedMedian: number[];
+  /** Mid-rank of the realised return among the simulated final returns, in [0, 1]. */
+  pit: number[];
+  /** Block length {@link monteCarlo} used in each window. */
+  blockLengths: number[];
+  /** Share of windows whose realised return lies within the simulated p25 to p75. */
+  coverage50: number;
+  /** Share of windows whose realised return lies within the simulated p5 to p95. */
+  coverage90: number;
+  meanPit: number;
+  /** Kolmogorov-Smirnov distance of the PIT values from Uniform(0, 1). */
+  ksStatistic: number;
+}
+
+/**
+ * Check whether bootstrap Monte Carlo bands are honest, walk-forward. Each window simulates
+ * {@link monteCarlo} on its train slice with a horizon of the test length, then places the
+ * realised test return among the simulated final returns (the probability integral
+ * transform, PIT).
+ *
+ * Calibrated simulations give PIT values near Uniform(0, 1): a mean PIT near 0.5, about half
+ * the windows inside p25 to p75 and 90% inside p5 to p95. A mean PIT well below 0.5 means
+ * the simulation was too optimistic for what followed; coverage below nominal means the
+ * bands are too narrow (a regime change, or blocks too short to carry volatility clustering).
+ * No p-value is given: windows overlap when `step < test`, so the PIT values are dependent.
+ *
+ * Window `w` simulates with seed `splitmix64(seed, w)`, so windows draw independently and a
+ * seed gives the same result as Python nanuquant's `monte_carlo_calibration`. The realised
+ * return compounds `max(1 + r, 0)`, the same ruin floor as the paths.
+ *
+ * @param returns - Per-period returns (decimals). NaN values are dropped; windows are
+ *   positions in the remaining series.
+ * @param options.train - Train length (initial length with `mode: 'expanding'`).
+ * @param options.test - Test length, which is also the simulation horizon.
+ * @param options.step - Advance between windows; default `test`.
+ * @param options.embargo - Periods skipped between train and test. Default 0.
+ * @param options.mode - `'rolling'` (default) or `'expanding'`.
+ * @param options.nSims - Paths per window. Default 2000.
+ * @param options.method - `'stationary'` (default), `'circular'` or `'iid'`.
+ * @param options.blockLength - Block length; default {@link optimalBlockLength} per train slice.
+ * @param options.seed - Safe integer or bigint. Default 42.
+ * @throws InsufficientDataError if no walk-forward window fits, or a train slice is shorter
+ *   than 11 with an automatic block length.
+ * @throws MetricsError for non-finite returns or an invalid window or simulation option.
+ *
+ * @example
+ * ```ts
+ * const c = monteCarloCalibration(returns, { train: 756, test: 252, step: 126 });
+ * c.coverage90; // near 0.9 when the bands are honest
+ * ```
+ */
+export function monteCarloCalibration(
+  returns: number[],
+  options: {
+    train: number;
+    test: number;
+    step?: number;
+    embargo?: number;
+    mode?: 'rolling' | 'expanding';
+    nSims?: number;
+    method?: ResampleMethod;
+    blockLength?: number;
+    seed?: number | bigint;
+  }
+): MonteCarloCalibration {
+  const x = validateReturns(returns);
+  checkFinite(x, 'monte_carlo_calibration');
+  const seed = toSeed(options.seed ?? 42);
+  const { train, test, step, embargo, mode } = options;
+  const windows = walkForwardWindows(x.length, { train, test, step, embargo, mode });
+  if (windows.length === 0) {
+    // The shortest series that fits one window.
+    const need = train + (embargo ?? 0) + test;
+    throw new InsufficientDataError(
+      need,
+      x.length,
+      'monte_carlo_calibration (no walk-forward window fits)'
+    );
+  }
+  const nSims = options.nSims ?? 2000;
+  const realized: number[] = [];
+  const simulatedMedian: number[] = [];
+  const pit: number[] = [];
+  const blockLengths: number[] = [];
+  let in50 = 0;
+  let in90 = 0;
+  windows.forEach(([a, b, c, d], w) => {
+    const sim = monteCarlo(x.slice(a, b), {
+      nSims,
+      horizon: d - c,
+      method: options.method,
+      blockLength: options.blockLength,
+      seed: splitmix64(seed, w),
+      percentiles: [50],
+    });
+    let wealth = 1;
+    for (let t = c; t < d; t++) wealth *= Math.max(1 + x[t], 0);
+    const r = wealth - 1;
+    const finals = Float64Array.from(sim.finalReturns).sort();
+    let below = 0;
+    let equal = 0;
+    for (const f of finals) {
+      if (f < r) below++;
+      else if (f === r) equal++;
+    }
+    const [p5, p25, p50, p75, p95] = [0.05, 0.25, 0.5, 0.75, 0.95].map((q) =>
+      sortedQuantile(finals, q)
+    );
+    if (p25 <= r && r <= p75) in50++;
+    if (p5 <= r && r <= p95) in90++;
+    realized.push(r);
+    simulatedMedian.push(p50);
+    pit.push((below + 0.5 * equal) / nSims);
+    blockLengths.push(sim.blockLength);
+  });
+  const m = windows.length;
+  const sorted = [...pit].sort((p, q) => p - q);
+  let ks = 0;
+  sorted.forEach((u, i) => {
+    ks = Math.max(ks, (i + 1) / m - u, u - i / m);
+  });
+  return {
+    windows,
+    realized,
+    simulatedMedian,
+    pit,
+    blockLengths,
+    coverage50: in50 / m,
+    coverage90: in90 / m,
+    meanPit: pit.reduce((s, p) => s + p, 0) / m,
+    ksStatistic: ks,
+  };
+}
