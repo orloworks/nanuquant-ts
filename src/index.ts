@@ -231,6 +231,30 @@ export {
 // Stats
 export { normPdf, normCdf, normPpf, normPpfAccurate } from "./stats/normal";
 
+// Resampling: block bootstraps, Reality Check, SPA, Romano-Wolf, Monte Carlo
+export type {
+  ResampleMethod,
+  OptimalBlockLength,
+  MeanDifferenceResult,
+  SliceBootstrapResult,
+  PathPermutationResult,
+  MultipleTestOptions,
+  RealityCheckResult,
+  SpaResult,
+  RomanoWolfResult,
+  MonteCarloResult,
+} from "./core/resampling";
+export {
+  optimalBlockLength,
+  bootstrapMeanDifference,
+  sliceGrowthBootstrap,
+  pathPermutationDrawdown,
+  realityCheck,
+  spaTest,
+  romanoWolf,
+  monteCarlo,
+} from "./core/resampling";
+
 // Portfolio optimization
 export {
   // Matrix

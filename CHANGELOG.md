@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.7.0
+
+All of these match Python nanuquant 0.11.0: the same seed gives the same random draws, identical p-values, and statistics to ~1e-15. Two edge cases follow Python 0.12.0 instead: a resample within 1e-12 of the p-value threshold counts as a tie in `bootstrapMeanDifference` and `sliceGrowthBootstrap` (so a statistic that is 0 in exact arithmetic gives the same p-value whichever way it rounds), and a Monte Carlo path of constant returns has a `returnToVol` of 0.
+
+### Added
+- A seeded RNG shared with the Python port: xoshiro128** 1.1 (Blackman & Vigna, CC0), each resample or path on its own stream seeded with splitmix64 (Vigna, public domain). Seeds are safe integers or bigints, reduced mod 2^64; the default is 42.
+- `optimalBlockLength(returns)`: Politis-White block length (with the Patton-Politis-White correction) for the stationary and circular bootstraps.
+- `bootstrapMeanDifference(strategy, baseline, options)`: paired block bootstrap test that the strategy's mean return beats the baseline's, with a percentile interval.
+- `sliceGrowthBootstrap(growths, lengths, options)` and `pathPermutationDrawdown(growths, lengths, options)`: walk-forward slice tests of chained growth and of how smooth the realised slice order was.
+- `realityCheck`, `spaTest` and `romanoWolf(excessMatrix, options)`: White's Reality Check, Hansen's SPA test (consistent, lower and upper p-values) and Romano-Wolf stepdown adjusted p-values, all on one stationary bootstrap shared across candidates.
+- `monteCarlo(returns, options)`: bootstrap Monte Carlo paths with final returns, max drawdowns and their durations, return-to-volatility, and percentile bands.
+
 ## 2.6.0
 
 All of these match Python nanuquant 0.10.0 (rtol 1e-8).

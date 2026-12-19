@@ -16,6 +16,7 @@ Complete API reference for all exported functions, types, and classes.
 - [Sharpe Robustness](#sharpe-robustness)
 - [Tail Profile and Fragility](#tail-profile-and-fragility)
 - [Out-of-Sample Evaluation](#out-of-sample-evaluation)
+- [Resampling](#resampling)
 - [Correlation Metrics](#correlation-metrics)
 - [Distribution Metrics](#distribution-metrics)
 - [Rolling Metrics](#rolling-metrics)
@@ -910,6 +911,104 @@ interface WalkForwardDecay { meanDecay: number; medianDecay: number; pctNegative
 function walkForwardDecay(trainMetric: number[], testMetric: number[]): WalkForwardDecay
 ```
 Mean and median of the finite `test - train`, the fraction below 0, and the OLS slope and r² of test on train (NaN with fewer than 3 finite pairs or no spread in train). Throws `MetricsError` on a length mismatch.
+
+---
+
+## Resampling
+
+Seeded block bootstraps, multiple-testing corrections and Monte Carlo. Draws come from xoshiro128** (Blackman & Vigna), one stream per resample or path seeded with `splitmix64(seed, b)`, so the same seed gives the same draws, indices and p-values as Python nanuquant. A `seed` is a safe integer or a bigint (seeds of 2^53 and above must be bigints), reduced mod 2^64; the default is 42. A `blockLength` of `null` or `undefined` picks one automatically. `method` is `'stationary'` (default, mean block length), `'circular'` (fixed block length) or `'iid'`. Without a `blockLength`, the stationary and circular methods use `optimalBlockLength`, which needs at least 11 values. Every p-value is `(1 + exceedances) / (B + 1)`, so it is never 0.
+
+```typescript
+type ResampleMethod = 'stationary' | 'circular' | 'iid';
+```
+
+### optimalBlockLength
+
+```typescript
+interface OptimalBlockLength { stationary: number; circular: number }
+function optimalBlockLength(returns: number[]): OptimalBlockLength
+```
+Politis & White (2004) block length with the Patton, Politis & White (2009) correction, capped at `ceil(min(3 sqrt(n), n / 3))`. It can be below 1 for a series with no autocorrelation; the resampling functions clamp it to `[1, n]`. A constant series gets 1. NaN values are dropped; fewer than 11 values throws `InsufficientDataError`, an infinite value `MetricsError`.
+
+### bootstrapMeanDifference
+
+```typescript
+interface MeanDifferenceResult {
+  pValue: number; meanDifference: number; annualizedDifference: number;
+  ciLower: number; ciUpper: number; n: number; blockLength: number;
+}
+function bootstrapMeanDifference(
+  strategy: number[],
+  baseline: number[],
+  options?: { nResamples?: number; method?: ResampleMethod; blockLength?: number;
+              confidence?: number; seed?: number | bigint; periodsPerYear?: number }
+): MeanDifferenceResult
+```
+Paired block bootstrap test of `H0: mean(strategy - baseline) <= 0`. Resampled means are centred on the observed mean to impose the null; the interval is the percentile interval (linear interpolation) of the uncentred resampled means. Defaults: 2000 resamples, confidence 0.95, 252 periods/year. Rows where either series is NaN are dropped.
+
+### sliceGrowthBootstrap
+
+```typescript
+interface SliceBootstrapResult { pValue: number; growth: number; ciLower: number; ciUpper: number; nResamples: number }
+function sliceGrowthBootstrap(
+  growths: number[],
+  lengths: number[],
+  options?: { nResamples?: number; confidence?: number; seed?: number | bigint }
+): SliceBootstrapResult
+```
+Bootstrap over walk-forward slices: `growths` are each slice's annualised growth (above -1), `lengths` its whole number of periods. The statistic is the length-weighted mean log growth; `growth` is its `expm1`. Slices are drawn with replacement, the p-value tests `H0: chained growth <= 0`. Defaults: 2000 resamples, confidence 0.95. Needs at least 2 slices.
+
+### pathPermutationDrawdown
+
+```typescript
+interface PathPermutationResult { pValue: number; maxDrawdown: number; nPermutations: number }
+function pathPermutationDrawdown(
+  growths: number[],
+  lengths: number[],
+  options?: { nPermutations?: number; seed?: number | bigint; periodsPerYear?: number }
+): PathPermutationResult
+```
+Was the realised slice order unusually smooth? Shuffles the slice order (Fisher-Yates) and counts reorderings whose equity path draws down no deeper than the realised one. `maxDrawdown` is the realised path's, from a peak that starts at 1.0. Defaults: 1000 permutations, 252 periods/year.
+
+### realityCheck, spaTest, romanoWolf
+
+```typescript
+interface MultipleTestOptions { nResamples?: number; blockLength?: number; seed?: number | bigint }
+interface RealityCheckResult { pValue: number; statistic: number; nResamples: number; blockLength: number }
+interface SpaResult { pValue: number; pLower: number; pUpper: number; statistic: number; nResamples: number; blockLength: number }
+interface RomanoWolfResult { pValues: number[]; statistics: number[]; nResamples: number; blockLength: number }
+
+function realityCheck(excessMatrix: number[][], options?: MultipleTestOptions): RealityCheckResult
+function spaTest(excessMatrix: number[][], options?: MultipleTestOptions): SpaResult
+function romanoWolf(excessMatrix: number[][], options?: MultipleTestOptions): RomanoWolfResult
+```
+Does any of several candidates beat a common benchmark? `excessMatrix` has one row per candidate: its per-period excess return over the benchmark, all on the same periods (periods where any row is NaN are dropped; at least 3 remain). One stationary bootstrap index set per resample is shared by every candidate, so their correlation survives. Default 1000 resamples; the default block length is the mean of each candidate's `optimalBlockLength`.
+
+- `realityCheck`: White (2000). Statistic `max_k sqrt(n) mean_k`, not studentised and not floored at zero.
+- `spaTest`: Hansen (2005). Studentised by the stationary-bootstrap long-run standard deviation `omega_k` and floored at zero. `pValue` is the consistent p-value (the one to report); `pLower` re-centres only candidates with a positive mean, `pUpper` every candidate. `pLower <= pValue <= pUpper`. Adding poor candidates leaves `pValue` nearly unchanged where `pUpper` and the Reality Check inflate.
+- `romanoWolf`: Romano-Wolf stepdown adjusted p-values, in input order, with the same `omega_k`. Rejecting every candidate with `p <= alpha` controls the familywise error rate at `alpha`.
+
+`spaTest` and `romanoWolf` throw `MetricsError` when a candidate's excess returns are constant.
+
+### monteCarlo
+
+```typescript
+interface MonteCarloResult {
+  finalReturns: number[];
+  maxDrawdowns: number[];
+  maxDrawdownDurations: number[];
+  returnToVol: number[];
+  bands: Record<string, number[]>;
+  paths: number[][] | null;
+  blockLength: number;
+}
+function monteCarlo(
+  returns: number[],
+  options?: { nSims?: number; horizon?: number; method?: ResampleMethod; blockLength?: number;
+              seed?: number | bigint; percentiles?: number[]; periodsPerYear?: number; returnPaths?: boolean }
+): MonteCarloResult
+```
+Bootstrap paths from historical returns. Each path compounds `wealth = cumprod(max(1 + r, 0))`, so -100% or worse is ruin and the path stays at -1. Drawdowns are measured from a peak that starts at 1.0; `returnToVol` is annualised compound return over annualised sample volatility (0 when the volatility is 0). `bands` holds `day` (0 to `horizon`) and one column per percentile, named like `p5` or `p2.5`, of the cumulative return across paths. Defaults: 10000 paths, horizon = number of returns, percentiles `[5, 25, 50, 75, 95]`, 252 periods/year; `paths` only with `returnPaths: true`. 10000 x 252 paths take about 0.3 s.
 
 ---
 
