@@ -378,16 +378,16 @@ Sum of wins / |sum of losses|.
 ### consecutiveWins
 
 ```typescript
-function consecutiveWins(returns: number[]): number
+function consecutiveWins(returns: number[], options?: { zeros?: 'break' | 'skip' }): number
 ```
-Maximum consecutive positive periods.
+Maximum consecutive positive periods. A zero return ends the streak (`zeros: 'break'`, the default); `zeros: 'skip'` drops zero returns first so a flat period neither ends nor extends it. Any other value throws `MetricsError`.
 
 ### consecutiveLosses
 
 ```typescript
-function consecutiveLosses(returns: number[]): number
+function consecutiveLosses(returns: number[], options?: { zeros?: 'break' | 'skip' }): number
 ```
-Maximum consecutive negative periods.
+Maximum consecutive negative periods; `zeros` as in `consecutiveWins`.
 
 ---
 
@@ -418,10 +418,10 @@ Parametric Value at Risk. Returns negative number.
 ```typescript
 function cvar(
   returns: number[],
-  options?: { sigma?: number; confidence?: number }
+  options?: { sigma?: number; confidence?: number; strict?: boolean }
 ): number
 ```
-Conditional VaR (Expected Shortfall).
+Conditional VaR (Expected Shortfall): the mean of returns at or below the parametric VaR. `strict: true` averages only returns strictly below it, and returns the VaR itself when none are.
 
 ### toDrawdownSeries
 
@@ -566,10 +566,10 @@ Sharpe ratio = mean excess return / sample std of excess returns. See [excessRet
 ```typescript
 function sortino(
   returns: number[],
-  options?: { riskFreeRate?: RiskFree; periodsPerYear?: number }
+  options?: { riskFreeRate?: RiskFree; periodsPerYear?: number; ddof?: number }
 ): number
 ```
-Sortino ratio = mean excess return / downside deviation.
+Sortino ratio = mean excess return / downside deviation, `sqrt(sum(min(r, 0)^2) / (n - ddof))`. `ddof` defaults to 0 (QuantStats); `ddof: 1` uses the sample divisor. 0 when `n <= ddof`.
 
 ### calmar
 
@@ -649,10 +649,10 @@ function recoveryFactor(returns: number[]): number
 function greeks(
   returns: number[],
   benchmark: number[],
-  options?: { periodsPerYear?: number }
+  options?: { periodsPerYear?: number; alphaMethod?: 'mean' | 'cagr' }
 ): Greeks
 ```
-Returns { alpha, beta } relative to benchmark.
+Returns { alpha, beta } relative to benchmark. `alphaMethod: 'mean'` (default) annualizes the mean residual return; `'cagr'` gives `cagr(returns) - beta * cagr(benchmark)`. Any other value throws `MetricsError`.
 
 Paired metrics (`greeks`, `informationRatio`, `rSquared`, `treynorRatio`, `benchmarkCorrelation`, and the correlation functions below) use only the rows where both series are present (see `alignPair`).
 
@@ -661,10 +661,11 @@ Paired metrics (`greeks`, `informationRatio`, `rSquared`, `treynorRatio`, `bench
 ```typescript
 function informationRatio(
   returns: number[],
-  benchmark: number[]
+  benchmark: number[],
+  options?: { annualize?: boolean; periodsPerYear?: number }
 ): number
 ```
-Active return / tracking error.
+Active return / tracking error, per period. `annualize: true` multiplies by `sqrt(periodsPerYear)` (default from config).
 
 ### rSquared
 
@@ -797,6 +798,21 @@ function minimumTrackRecordLength(
 ```
 `ceil(1 + (1 - g3 * SR + (g4 - 1) / 4 * SR^2) * (PhiInv(confidence) / (SR - SR*))^2)` observations, or that divided by `periodsPerYear` for `'years'`. Infinity when SR does not exceed the benchmark.
 
+### neweyWestTTest
+
+```typescript
+interface NeweyWestResult { tStat: number; pValue: number; lags: number }
+function neweyWestTTest(returns: number[], options?: { lags?: number }): NeweyWestResult
+```
+t-test that the mean return is above 0, with a Newey-West (Bartlett kernel) standard error that allows for autocorrelation. Missing values are dropped. `lags` defaults to `floor(4 * (n / 100)^(2/9))` and is clamped to `[0, n - 1]`; a non-integer throws `MetricsError`. `pValue` is one-tailed, `Phi(-|t|)`. Fewer than 2 values gives NaN; a flat series gives `t = 0, p = 1`. To test against a benchmark, pass `returns - benchmark`.
+
+### benjaminiHochberg
+
+```typescript
+function benjaminiHochberg(pValues: number[]): number[]
+```
+Benjamini-Hochberg adjusted p-values (false discovery rate), in input order, capped at 1. A NaN stays NaN at its position and is left out of the family. A p-value outside `[0, 1]` throws `MetricsError`.
+
 ---
 
 ## Correlation Metrics
@@ -843,10 +859,10 @@ Correlation during periods when returns1 > threshold.
 function rollingCorrelation(
   x: number[],
   y: number[],
-  windowSize: number
+  windowSize?: number  // Default: 126
 ): number[]
 ```
-Rolling correlation over rows where both series are present. First windowSize-1 values are NaN.
+Pearson correlation of each trailing window, positional like the [rolling metrics](#rolling-metrics): NaN for the first `windowSize - 1` values, for any window where either series has a missing value, and where either series is flat over the window. Series of different lengths throw `BenchmarkMismatchError`.
 
 ---
 
@@ -920,6 +936,14 @@ function removeOutliers(
 ```
 Returns with outliers removed. Default q=0.95.
 
+### linearRegression
+
+```typescript
+interface LinearFit { slope: number; intercept: number; rSquared: number }
+function linearRegression(values: number[]): LinearFit
+```
+Least-squares line through `values` against their index `0, 1, ..., n - 1`. Missing values are skipped but keep their index. Fewer than 2 values gives `{ NaN, NaN, 0 }`; a flat series gives `rSquared = 0`.
+
 ---
 
 ## Rolling Metrics
@@ -990,6 +1014,29 @@ function rollingGreeks(
 ): RollingGreeks
 ```
 Returns { alpha: number[], beta: number[] }.
+
+### rollingCagr
+
+```typescript
+function rollingCagr(
+  returns: number[],
+  options?: {
+    rollingPeriod?: number;    // Default: 126
+    periodsPerYear?: number;   // Default: config (252)
+  }
+): number[]
+```
+`prod(1 + r)^(periodsPerYear / rollingPeriod) - 1` per window; -1 for a window holding a return of -100% or worse.
+
+### rollingWinRate
+
+```typescript
+function rollingWinRate(
+  returns: number[],
+  options?: { rollingPeriod?: number }  // Default: 126
+): number[]
+```
+Share of positive returns per window (a zero counts as a non-win).
 
 ---
 
@@ -1202,6 +1249,7 @@ function windowMaxDrawdown(prices: number[], period: number, options?: { percent
 function currentDrawdown(prices: number[], period?: number, options?: { percent?: boolean }): number[]  // no period = from all-time high
 function stdDevReturn(prices: number[], period: number, options?: { percent?: boolean; annualize?: boolean; periodsPerYear?: number }): number[]
 function movingAverageReturn(prices: number[], period: number, options?: { percent?: boolean }): number[]
+function trendClarity(prices: number[], period: number): number[]  // R^2 of a line through the window, 0-1; period >= 3; NaN for a flat window
 ```
 
 ## Stats Functions
@@ -1459,3 +1507,12 @@ function computeCorrelationMultipliers(
 ): CorrelationReducerResult
 ```
 Pairwise correlation analysis with penalty tiers. Computes static/downside correlation, rolling trends, and produces per-strategy multipliers with 0.10 floor.
+
+### Concentration and Turnover
+
+```typescript
+function hhi(weights: number[]): number                 // sum(w^2); 0 for no weights; NaN propagates
+function effectiveHoldings(weights: number[]): number   // 1 / hhi; NaN when hhi is 0
+function turnover(newWeights: number[], oldWeights: number[]): number  // 0.5 * sum(|new - old|)
+```
+Weights are used as given (not renormalised; shorts count by their square). `turnover` throws `MetricsError` when the vectors differ in length.

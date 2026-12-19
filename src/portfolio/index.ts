@@ -23,7 +23,13 @@ export { equalWeight, inverseVolatility, riskParity, hrp } from "./allocation";
 
 // Current-holdings risk
 export type { MCRResult } from "./holdings";
-export { holdingsReturns, marginalContributionToRisk } from "./holdings";
+export {
+  holdingsReturns,
+  marginalContributionToRisk,
+  hhi,
+  effectiveHoldings,
+  turnover,
+} from "./holdings";
 
 // Trust haircut (standalone analysis — not used by pipeline)
 export type {

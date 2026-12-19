@@ -41,11 +41,12 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Performance**: `sharpe`, `sortino`, `calmar`, `omega`, `greeks`, `informationRatio`, `treynorRatio`, `kellyCriterion`
 - **Trading**: `smartSharpe`, `smartSortino`, `adjustedSortino`, `autocorrPenalty`, `riskOfRuin`, `cpcIndex`, `serenityIndex`, `exposure`
 - **Sharpe robustness** (Bailey & López de Prado): `probabilisticSharpeRatio`, `deflatedSharpeRatio`, `minimumTrackRecordLength`, `expectedMaxSharpe`, `deflatedSharpeHaircut`
+- **Significance**: `neweyWestTTest` (mean return > 0, autocorrelation-robust), `benjaminiHochberg` (false discovery rate)
 - **Correlation**: `correlation`, `covariance`, `downsideCorrelation`, `upsideCorrelation`, `rollingCorrelation`
-- **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`
-- **Rolling**: `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks`
+- **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`, `linearRegression`
+- **Rolling**: `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks`, `rollingCagr`, `rollingWinRate`
 - **Timeseries**: `cumulativeReturns`, `yearlyReturns`, `quarterlyReturns`, `monthlyReturns`, `weeklyReturns`, `histogram`, `periodReturns`, `periodStats`, `trailingReturns`
-- **Indicators** (on prices): `currentPrice`, `sma`, `ema`, `rsi`, `cumulativeReturn`, `windowMaxDrawdown`, `currentDrawdown`, `stdDevReturn`, `movingAverageReturn`
+- **Indicators** (on prices): `currentPrice`, `sma`, `ema`, `rsi`, `cumulativeReturn`, `windowMaxDrawdown`, `currentDrawdown`, `stdDevReturn`, `movingAverageReturn`, `trendClarity`
 
 ### Portfolio Optimization
 - **Allocation**: Equal weight, inverse volatility, risk parity, Hierarchical Risk Parity (HRP)
@@ -57,6 +58,7 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Trust Haircut**: Live vs backtest deviation scoring
 - **Correlation Reducer**: Pairwise correlation penalties
 - **Current-holdings risk**: `holdingsReturns` (historical simulation of today's weights), `marginalContributionToRisk` (Euler risk decomposition)
+- **Concentration**: `hhi`, `effectiveHoldings`, `turnover`
 
 ### Transfer-Adjusted Returns
 - **TWR**: Time-Weighted Return (geometric linking across periods)

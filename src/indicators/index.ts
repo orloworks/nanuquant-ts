@@ -96,7 +96,7 @@ export function ema(prices: number[], period: number, options: { adjust?: boolea
  * Relative Strength Index (Wilder smoothing, `alpha = 1 / period`), 0 to 100.
  *
  * `seed: 'zero'` (default) starts smoothing at the first price with a zero change;
- * `'first_change'` starts at the first real change (pandas-ta / Composer), NaN at the
+ * `'first_change'` starts at the first real change (as pandas-ta does), NaN at the
  * first price. A missing price is skipped, so a gap equals removing that row.
  * NaN where the price is missing or average gain and loss are both zero.
  */
@@ -225,6 +225,36 @@ export function stdDevReturn(
     let ss = 0;
     for (const v of w) ss += (v - m) * (v - m);
     return Math.sqrt(ss / (w.length - 1)) * factor; // period 1 -> 0/0 = NaN, as in Python
+  });
+}
+
+/**
+ * How cleanly price trends over the trailing window: the R² of a straight-line fit,
+ * `corr(window, [0, 1, ..., period - 1])^2`, in [0, 1]. 1 means the prices lie on a
+ * straight line (up or down); near 0 means no linear trend. NaN for a flat window
+ * (zero variance) or one holding a missing price.
+ *
+ * @param period - Window length, at least 3.
+ */
+export function trendClarity(prices: number[], period: number): number[] {
+  checkPeriod(period);
+  if (period < 3) throw new MetricsError(`period must be at least 3, got ${period}`);
+  const xc = Array.from({ length: period }, (_, i) => i - (period - 1) / 2);
+  let sxx = 0;
+  for (const v of xc) sxx += v * v;
+  return rolling(clean(prices), period, (w) => {
+    const m = windowMean(w);
+    let syy = 0;
+    let sxy = 0;
+    let flat = true;
+    for (let i = 0; i < period; i++) {
+      const yc = w[i] - m;
+      syy += yc * yc;
+      sxy += yc * xc[i];
+      if (w[i] !== w[0]) flat = false;
+    }
+    // Exact flatness: the mean leaves residue, so syy of a constant 0.1 window is ~1e-33.
+    return syy > 0 && !flat ? (sxy * sxy) / (sxx * syy) : NaN;
   });
 }
 

@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.5.0
+
+All of these match Python nanuquant 0.9.1 (rtol 1e-8, most to ~1e-14).
+
+### Added
+- `neweyWestTTest(returns, { lags })` and the `NeweyWestResult` type: one-tailed t-test that the mean return is above 0, with a Newey-West (Bartlett) standard error. Lags default to `floor(4 * (n / 100)^(2/9))`, clamped to `[0, n - 1]`; missing values are dropped; a flat series gives `t = 0, p = 1`.
+- `benjaminiHochberg(pValues)`: false-discovery-rate adjusted p-values in input order. A NaN stays NaN at its position and leaves the family; a value outside `[0, 1]` throws `MetricsError`.
+- `hhi(weights)`, `effectiveHoldings(weights)` (`1 / hhi`) and `turnover(newWeights, oldWeights)` (`0.5 * sum |new - old|`). Weights are not renormalised.
+- `rollingCagr(returns, { rollingPeriod, periodsPerYear })` and `rollingWinRate(returns, { rollingPeriod })`, positional like the other rolling metrics (window default 126). A window holding a return of -100% or worse has a CAGR of -1; a zero return is not a win.
+- `linearRegression(values)` and the `LinearFit` type: least-squares line against the index, skipping missing values but keeping their positions.
+- `trendClarity(prices, period)` indicator: R² of a straight line through each window (period at least 3), NaN for a flat window.
+- Opt-in options; defaults are unchanged:
+  - `sortino(returns, { ddof })`: `ddof: 1` divides the downside sum of squares by `n - 1`.
+  - `cvar(returns, { strict })`: `strict: true` averages only returns strictly below the VaR, falling back to the VaR when none are.
+  - `consecutiveWins/consecutiveLosses(returns, { zeros })`: `zeros: 'skip'` drops zero returns so a flat period neither ends nor extends a streak.
+  - `informationRatio(returns, benchmark, { annualize, periodsPerYear })`: `annualize: true` multiplies by `sqrt(periodsPerYear)`.
+  - `greeks(returns, benchmark, { alphaMethod })`: `alphaMethod: 'cagr'` gives `cagr(returns) - beta * cagr(benchmark)`.
+
+### Changed
+- `rollingCorrelation(x, y, windowSize)` follows the rolling conventions and Python's `rolling_correlation`:
+  - It is positional: a window where either series has a missing value is NaN. It used to drop those rows first, which shifted later values out of line with their dates.
+  - A window where either series is flat is NaN. It used to be 0.
+  - `windowSize` is optional and defaults to 126.
+  - Series of different lengths still throw `BenchmarkMismatchError`.
+  - Output on complete, non-flat data is unchanged.
+  - `windowSize` must be a positive integer; 0, negative or fractional sizes throw `MetricsError` (they used to return all NaN). `rollingCagr` and `rollingWinRate` check `rollingPeriod` the same way.
+- `cagr` of a wiped-out series (compound return <= -100%) is -1, as in Python. It used to be `-Infinity`, which also made `calmar` and `greeks({ alphaMethod: 'cagr' })` infinite.
+
 ## 2.4.1
 
 ### Changed

@@ -134,13 +134,17 @@ export {
   exposure,
 } from "./core/trades";
 
-// Sharpe robustness (Bailey & López de Prado)
+// Sharpe robustness (Bailey & López de Prado) and significance testing
+export type { NeweyWestResult } from "./core/robustness";
+
 export {
   probabilisticSharpeRatio,
   deflatedSharpeRatio,
   minimumTrackRecordLength,
   expectedMaxSharpe,
   deflatedSharpeHaircut,
+  neweyWestTTest,
+  benjaminiHochberg,
 } from "./core/robustness";
 
 // Correlation metrics
@@ -153,6 +157,8 @@ export {
 } from "./core/correlation";
 
 // Distribution metrics
+export type { LinearFit } from "./core/distribution";
+
 export {
   skewness,
   kurtosis,
@@ -162,6 +168,7 @@ export {
   outlierLossRatio,
   outliers,
   removeOutliers,
+  linearRegression,
 } from "./core/distribution";
 
 // Rolling metrics
@@ -171,6 +178,8 @@ export {
   rollingSortino,
   rollingBeta,
   rollingGreeks,
+  rollingCagr,
+  rollingWinRate,
 } from "./core/rolling";
 
 // Timeseries functions
@@ -231,6 +240,10 @@ export {
   // Current-holdings risk
   holdingsReturns,
   marginalContributionToRisk,
+  // Concentration and turnover
+  hhi,
+  effectiveHoldings,
+  turnover,
   // Trust haircut (standalone analysis)
   TRUST_BAND_PRESETS,
   interpolateBands,
@@ -293,4 +306,5 @@ export {
   currentDrawdown,
   stdDevReturn,
   movingAverageReturn,
+  trendClarity,
 } from "./indicators";

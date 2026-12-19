@@ -221,3 +221,103 @@ export function minimumTrackRecordLength(
   if (unit === 'obs') return obs;
   return obs / getAnnualizationFactor(periodsPerYear ?? getConfig().periodsPerYear);
 }
+
+export interface NeweyWestResult {
+  /** Mean over its Newey-West standard error. */
+  tStat: number;
+  /** One-tailed p-value in the direction of the mean: `1 - Phi(|t|)`. */
+  pValue: number;
+  /** Bartlett lag used. */
+  lags: number;
+}
+
+/**
+ * Test whether the mean return differs from zero, robust to autocorrelation
+ * (Newey-West / Bartlett-weighted long-run variance).
+ *
+ * `gamma_j = sum((x_t - m)(x_{t-j} - m)) / n`,
+ * `longRun = gamma_0 + 2 sum_{j=1..L} (1 - j/(L+1)) gamma_j`,
+ * `t = m / sqrt(longRun / n)`, `p = 1 - Phi(|t|)`. Double p for a two-sided test.
+ *
+ * @param returns - Period returns, or excess returns over a benchmark for a paired
+ *   test. NaN values are dropped.
+ * @param options.lags - Bartlett lag `L`. Default `floor(4 (n/100)^(2/9))` (0 when
+ *   n <= 1). Clamped to `[0, n - 1]`.
+ * @returns A constant series gives `t = 0, p = 1`; fewer than two observations, or a
+ *   non-positive long-run variance, give NaN for both.
+ *
+ * @example
+ * ```ts
+ * neweyWestTTest(returns.map((r, i) => r - benchmark[i])); // { tStat, pValue, lags }
+ * ```
+ */
+export function neweyWestTTest(
+  returns: number[],
+  options: { lags?: number } = {}
+): NeweyWestResult {
+  if (options.lags !== undefined && !Number.isInteger(options.lags)) {
+    throw new MetricsError(`lags must be an integer, got ${options.lags}`);
+  }
+  const x = validateReturns(returns, { allowEmpty: true });
+  const n = x.length;
+  const defaultLags = n <= 1 ? 0 : Math.floor(4 * (n / 100) ** (2 / 9));
+  const lags = Math.max(0, Math.min(options.lags ?? defaultLags, n - 1));
+  if (n < 2) return { tStat: NaN, pValue: NaN, lags };
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of x) {
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  if (lo === hi) return { tStat: 0, pValue: 1, lags };
+
+  const m = mean(x);
+  const d = x.map((v) => v - m);
+  let longRun = 0;
+  for (let t = 0; t < n; t++) longRun += d[t] * d[t];
+  longRun /= n;
+  for (let j = 1; j <= lags; j++) {
+    let gamma = 0;
+    for (let t = j; t < n; t++) gamma += d[t] * d[t - j];
+    longRun += (2 * (1 - j / (lags + 1)) * gamma) / n;
+  }
+  const varMean = longRun / n;
+  if (!(varMean > 0)) return { tStat: NaN, pValue: NaN, lags };
+  const tStat = m / Math.sqrt(varMean);
+  return { tStat, pValue: normCdf(-Math.abs(tStat)), lags };
+}
+
+/**
+ * Benjamini-Hochberg false-discovery-rate adjusted p-values.
+ *
+ * Over the `m` present p-values sorted ascending (ties keep input order), the value
+ * at rank `k` is `min(1, min_{j >= k} p_(j) m / j)`.
+ *
+ * @param pValues - Raw p-values in [0, 1]. A NaN is left out of the family and comes
+ *   back as NaN in its position.
+ * @returns Adjusted p-values in the input order.
+ * @throws MetricsError if a p-value is outside [0, 1].
+ *
+ * @example
+ * ```ts
+ * benjaminiHochberg([0.01, 0.04, 0.03]); // [0.03, 0.04, 0.04]
+ * ```
+ */
+export function benjaminiHochberg(pValues: number[]): number[] {
+  const order: number[] = [];
+  for (let i = 0; i < pValues.length; i++) {
+    const p = pValues[i];
+    if (Number.isNaN(p)) continue;
+    if (p < 0 || p > 1) throw new MetricsError(`p-values must be in [0, 1], got ${p}`);
+    order.push(i);
+  }
+  order.sort((a, b) => pValues[a] - pValues[b]); // stable: ties keep input order
+  const m = order.length;
+  const out = new Array<number>(pValues.length).fill(NaN);
+  let running = 1;
+  for (let k = m - 1; k >= 0; k--) {
+    running = Math.min(running, (pValues[order[k]] * m) / (k + 1));
+    out[order[k]] = running;
+  }
+  return out;
+}

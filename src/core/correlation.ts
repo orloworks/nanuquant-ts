@@ -5,7 +5,7 @@
  */
 
 import { mean, std, sum } from './utils';
-import { alignPair } from './validation';
+import { alignPair, validateBenchmarkMatch, validateWindow } from './validation';
 
 /**
  * Calculate Pearson correlation coefficient.
@@ -175,12 +175,18 @@ export function upsideCorrelation(
 }
 
 /**
- * Calculate rolling correlation.
+ * Calculate the rolling Pearson correlation of two same-length series.
  *
- * @param x - First array.
- * @param y - Second array.
- * @param windowSize - Size of the rolling window.
- * @returns Array of rolling correlations (first windowSize-1 values are NaN).
+ * Positional, like the other rolling metrics: the output has the input's length and
+ * is NaN for the first `windowSize - 1` positions, for any window where either series
+ * is missing (NaN), and where either series is constant over the window (correlation
+ * undefined).
+ *
+ * @param x - First series (e.g. strategy returns).
+ * @param y - Second series observed on the same periods (e.g. benchmark).
+ * @param windowSize - Size of the rolling window. Default: 126.
+ * @returns Array of rolling correlations.
+ * @throws BenchmarkMismatchError if the series differ in length.
  *
  * @example
  * ```ts
@@ -192,16 +198,43 @@ export function upsideCorrelation(
 export function rollingCorrelation(
   x: number[],
   y: number[],
-  windowSize: number
+  windowSize: number = 126
 ): number[] {
-  const [validatedX, validatedY] = alignPair(x, y, { allowEmpty: true });
+  validateBenchmarkMatch(x, y);
+  validateWindow(windowSize, 'windowSize');
+  const result: number[] = new Array(x.length).fill(NaN);
 
-  const result: number[] = new Array(validatedX.length).fill(NaN);
-
-  for (let i = windowSize - 1; i < validatedX.length; i++) {
-    const windowX = validatedX.slice(i - windowSize + 1, i + 1);
-    const windowY = validatedY.slice(i - windowSize + 1, i + 1);
-    result[i] = correlation(windowX, windowY);
+  for (let i = windowSize - 1; i < x.length; i++) {
+    const start = i - windowSize + 1;
+    let sx = 0;
+    let sy = 0;
+    let flatX = true;
+    let flatY = true;
+    let missing = false;
+    for (let j = start; j <= i; j++) {
+      if (Number.isNaN(x[j]) || Number.isNaN(y[j])) {
+        missing = true;
+        break;
+      }
+      sx += x[j];
+      sy += y[j];
+      if (x[j] !== x[start]) flatX = false;
+      if (y[j] !== y[start]) flatY = false;
+    }
+    if (missing || flatX || flatY) continue;
+    const mx = sx / windowSize;
+    const my = sy / windowSize;
+    let cov = 0;
+    let vx = 0;
+    let vy = 0;
+    for (let j = start; j <= i; j++) {
+      const dx = x[j] - mx;
+      const dy = y[j] - my;
+      cov += dx * dy;
+      vx += dx * dx;
+      vy += dy * dy;
+    }
+    result[i] = cov / Math.sqrt(vx * vy);
   }
 
   return result;

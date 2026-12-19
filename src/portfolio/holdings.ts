@@ -1,6 +1,8 @@
 /**
  * Risk of the current holdings, as opposed to the strategy's own return history.
- * Ports Python nanuquant's `holdings_returns` and `marginal_contribution_to_risk`.
+ * Ports Python nanuquant's `holdings_returns` and `marginal_contribution_to_risk`,
+ * plus the concentration and turnover of a weight vector (`hhi`,
+ * `effective_holdings`, `turnover`).
  */
 
 import { InsufficientDataError, MetricsError } from '../exceptions';
@@ -103,4 +105,66 @@ export function marginalContributionToRisk(
   const pcrSum = pcr.reduce((a, b) => a + b, 0);
   if (pcrSum > 0) pcr = pcr.map((p) => p / pcrSum);
   return { mcr, pcr, totalRisk: portVol };
+}
+
+/**
+ * Herfindahl-Hirschman index of portfolio weights: `sum(w_i^2)`.
+ *
+ * @param weights - Weights as fractions, used as given (not normalised to sum to 1),
+ *   so a half-invested book scores lower than the same book fully invested.
+ * @returns `1/n` for `n` equal weights, 1 for a single full holding, 0 for no
+ *   weights; NaN if any weight is NaN.
+ *
+ * @example
+ * ```ts
+ * hhi([0.5, 0.25, 0.25]); // 0.375
+ * ```
+ */
+export function hhi(weights: number[]): number {
+  let s = 0;
+  for (const w of weights) s += w * w;
+  return s;
+}
+
+/**
+ * Effective number of holdings: `1 / sum(w_i^2)`, the inverse of {@link hhi}.
+ *
+ * @param weights - Weights as fractions, used as given (not normalised).
+ * @returns `n` for `n` equal weights summing to 1; NaN when every weight is zero,
+ *   there are no weights, or a weight is NaN.
+ *
+ * @example
+ * ```ts
+ * effectiveHoldings([0.25, 0.25, 0.25, 0.25]); // 4
+ * ```
+ */
+export function effectiveHoldings(weights: number[]): number {
+  const s2 = hhi(weights);
+  return s2 > 0 ? 1 / s2 : NaN;
+}
+
+/**
+ * One-way turnover between two weight vectors: `0.5 * sum(|new_i - old_i|)`.
+ *
+ * @param newWeights - Weights after the trade, as fractions.
+ * @param oldWeights - Weights before, over the same assets in the same order. An
+ *   asset entering or leaving the book is a 0 on the side where it is absent.
+ * @returns Fraction of the book traded one way: moving fully from one asset to
+ *   another is 1 (two-way turnover would be 2). NaN if any weight is NaN.
+ * @throws MetricsError if the vectors differ in length.
+ *
+ * @example
+ * ```ts
+ * turnover([0.6, 0.4, 0.0], [0.5, 0.3, 0.2]); // 0.2
+ * ```
+ */
+export function turnover(newWeights: number[], oldWeights: number[]): number {
+  if (newWeights.length !== oldWeights.length) {
+    throw new MetricsError(
+      `weight vectors differ in length: ${newWeights.length} vs ${oldWeights.length}`
+    );
+  }
+  let s = 0;
+  for (let i = 0; i < newWeights.length; i++) s += Math.abs(newWeights[i] - oldWeights[i]);
+  return 0.5 * s;
 }
