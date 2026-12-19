@@ -18,6 +18,8 @@ import {
 import { validateMinLength, validateReturns } from './validation';
 import { MetricsError } from '../exceptions';
 import { skewness, kurtosis } from './distribution';
+import { summaryStats } from './timeseries';
+import type { SummaryStats } from './timeseries';
 
 /**
  * Calculate return volatility (standard deviation).
@@ -609,6 +611,72 @@ export function drawdownDetails(returns: number[]): DrawdownEpisode[] {
     recoveryDuration: e.recovery < 0 ? -1 : e.recovery - e.trough,
     totalDuration: e.recovery < 0 ? -1 : e.recovery - e.peak,
   }));
+}
+
+/**
+ * Distributions of drawdown-episode depths and durations, from {@link drawdownDistribution}.
+ */
+export interface DrawdownDistribution {
+  /** Number of kept episodes. */
+  episodes: number;
+  /** How many kept episodes are still open at the end (0 or 1). */
+  unrecovered: number;
+  /** {@link summaryStats} of the kept episodes' depths (<= 0). */
+  depth: SummaryStats;
+  /** {@link summaryStats} of periods from peak to deepest point, every kept episode (the open one included). */
+  timeToValley: SummaryStats;
+  /** {@link summaryStats} of periods from deepest point to recovery, recovered episodes only. */
+  recoveryTime: SummaryStats;
+  /** {@link summaryStats} of periods from peak to recovery, recovered episodes only. */
+  duration: SummaryStats;
+}
+
+/**
+ * Distributions of drawdown-episode depths and durations.
+ *
+ * Episodes are those of {@link drawdownDetails}: one starts when the drawdown falls
+ * below 0 and ends on the first period the drawdown is back to >= 0. The starting
+ * capital 1.0 counts as a peak, and wealth at or below zero is ruin (a drawdown of
+ * -1 that never recovers). Durations count observed periods (NaN returns are
+ * dropped): time to valley is `drawdownDuration`, recovery time `recoveryDuration`
+ * and duration `totalDuration`.
+ *
+ * @param returns - Period returns. NaN values are dropped.
+ * @param options - Optional parameters.
+ * @param options.minDepth - Keep only episodes at least this deep, `depth <= -minDepth`
+ *   (with 1e-12 of slack for float rounding, so a -10% fall passes `minDepth: 0.1`).
+ *   0 (default) keeps all. Must be between 0 and 1.
+ * @param options.bins - Passed to every {@link summaryStats} call, adding a `histogram`.
+ * @returns Episode and unrecovered counts, and the summary of depth, time to valley,
+ *   recovery time and duration. With no episodes, the four summaries have count 0.
+ * @throws MetricsError if `minDepth` is not between 0 and 1 or `bins` is not a positive integer.
+ *
+ * @example
+ * ```ts
+ * const d = drawdownDistribution([0.10, -0.15, -0.10, 0.05, 0.30, -0.05]);
+ * // d.episodes = 2, d.unrecovered = 1, d.timeToValley.mean = 1.5
+ * // d.duration.count = 1, d.duration.max = 4
+ * ```
+ */
+export function drawdownDistribution(
+  returns: number[],
+  options: { minDepth?: number; bins?: number } = {}
+): DrawdownDistribution {
+  const { minDepth = 0, bins } = options;
+  if (!(minDepth >= 0 && minDepth <= 1)) {
+    throw new MetricsError(`minDepth must be between 0 and 1, got ${minDepth}`);
+  }
+  // 1e-12 slack: a -10% fall computes as -0.09999999999999998 and must pass minDepth=0.1
+  const kept = drawdownDetails(returns).filter((e) => e.depth <= -minDepth + 1e-12);
+  const recovered = kept.filter((e) => e.recoveryIndex !== -1);
+  return {
+    episodes: kept.length,
+    unrecovered: kept.length - recovered.length,
+    depth: summaryStats(kept.map((e) => e.depth), { bins }),
+    timeToValley: summaryStats(kept.map((e) => e.drawdownDuration), { bins }),
+    recoveryTime: summaryStats(recovered.map((e) => e.recoveryDuration), { bins }),
+    duration: summaryStats(recovered.map((e) => e.totalDuration), { bins }),
+  };
 }
 
 /**
