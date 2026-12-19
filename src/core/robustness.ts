@@ -11,8 +11,8 @@ import { getConfig } from '../config';
 import { MetricsError } from '../exceptions';
 import { normCdf, normPpfAccurate } from '../stats/normal';
 import { kurtosis, skewness } from './distribution';
-import { getAnnualizationFactor, mean, std } from './utils';
-import { validateMinLength, validateReturns } from './validation';
+import { getAnnualizationFactor, mean, quantile, std } from './utils';
+import { alignPair, validateMinLength, validateProbability, validateReturns } from './validation';
 
 const EULER_GAMMA = 0.5772156649015329;
 
@@ -320,4 +320,168 @@ export function benjaminiHochberg(pValues: number[]): number[] {
     out[order[k]] = running;
   }
   return out;
+}
+
+export interface TailProfile {
+  /** `min(0.5 * tailConcentration + 0.5 * min(wrDelta / 0.15, 1), 1)`; read it with {@link fragilityBand}. */
+  tailScore: number;
+  /** Share of total gains from gain days at or above the `quantile` of the gains; 0 with fewer than two gain days. */
+  tailConcentration: number;
+  /** Population `mean(z^4) - 3`; 0 when there is no spread. */
+  excessKurtosis: number;
+  /** Share of winning periods. */
+  baseWinRate: number;
+  /** Win rate over periods with `|r|` strictly below the `quantile` of `|r|`; the base rate when fewer than 5 remain. */
+  strippedWinRate: number;
+  /** `max(baseWinRate - strippedWinRate, 0)`. */
+  wrDelta: number;
+}
+
+/**
+ * How much of a win rate and of the gains rests on a few extreme days.
+ *
+ * @param returns - Period returns (for a signal, the returns on the days it fired).
+ * @param benchmark - Benchmark returns on the same periods. A period is a win when the
+ *   return beats the benchmark, or beats 0 without one. Rows where either is missing
+ *   are dropped.
+ * @param options.quantile - Cut point for the extreme days, as a fraction (linear
+ *   interpolation). Default 0.95.
+ * @returns Every field is NaN with fewer than 5 periods.
+ * @throws BenchmarkMismatchError if `benchmark` differs in length from `returns`.
+ * @throws Error if `quantile` is outside [0, 1].
+ *
+ * @example
+ * ```ts
+ * tailProfile([0.01, -0.02, 0.03, 0.01, -0.01, 0.2]).baseWinRate; // 0.666...
+ * ```
+ */
+export function tailProfile(
+  returns: number[],
+  benchmark?: number[],
+  options: { quantile?: number } = {}
+): TailProfile {
+  const q = options.quantile ?? 0.95;
+  validateProbability(q, 'quantile');
+  let r: number[];
+  let b: number[];
+  if (benchmark === undefined) {
+    r = validateReturns(returns);
+    b = new Array<number>(r.length).fill(0);
+  } else {
+    [r, b] = alignPair(returns, benchmark);
+  }
+  const n = r.length;
+  if (n < 5) {
+    return {
+      tailScore: NaN,
+      tailConcentration: NaN,
+      excessKurtosis: NaN,
+      baseWinRate: NaN,
+      strippedWinRate: NaN,
+      wrDelta: NaN,
+    };
+  }
+  const abs = r.map(Math.abs);
+  const cut = quantile(abs, q);
+  let wins = 0;
+  let kept = 0;
+  let keptWins = 0;
+  for (let i = 0; i < n; i++) {
+    const win = r[i] > b[i];
+    if (win) wins++;
+    if (abs[i] < cut) {
+      kept++;
+      if (win) keptWins++;
+    }
+  }
+  const base = wins / n;
+  const stripped = kept >= 5 ? keptWins / kept : base;
+  const wrDelta = Math.max(base - stripped, 0);
+  const gains = r.filter((v) => v > 0).sort((x, y) => x - y);
+  let total = 0;
+  for (const g of gains) total += g;
+  let concentration = 0;
+  if (gains.length > 1 && total > 0) {
+    // The gains at and above the `quantile` rank; by position, so ties don't all count.
+    let top = 0;
+    for (let i = Math.ceil(q * (gains.length - 1)); i < gains.length; i++) top += gains[i];
+    concentration = top / total;
+  }
+  const sigma = std(r, 0);
+  let kurt = 0;
+  if (sigma > 0) {
+    const m = mean(r);
+    let s4 = 0;
+    for (const v of r) s4 += ((v - m) / sigma) ** 4;
+    kurt = s4 / n - 3;
+  }
+  return {
+    tailScore: Math.min(0.5 * concentration + 0.5 * Math.min(wrDelta / 0.15, 1), 1),
+    tailConcentration: concentration,
+    excessKurtosis: kurt,
+    baseWinRate: base,
+    strippedWinRate: stripped,
+    wrDelta,
+  };
+}
+
+/**
+ * Count-weighted coefficient of variation of win rates across a parameter grid.
+ *
+ * `min(1, sqrt(var) / |mean|)` with `mean = sum(n * wr) / sum(n)` and
+ * `var = sum(n * (wr - mean)^2) / sum(n)`. Read it with {@link fragilityBand}.
+ *
+ * @param winRates - Win rate of each grid cell.
+ * @param counts - Observations behind each cell, the weights. Cells with a NaN win
+ *   rate or a count <= 0 (or NaN) are skipped.
+ * @returns NaN when the mean is 0 or no cell counts.
+ * @throws MetricsError if the inputs differ in length.
+ *
+ * @example
+ * ```ts
+ * fragility([0.5, 0.6, 0.4], [100, 100, 100]); // 0.163299...
+ * ```
+ */
+export function fragility(winRates: number[], counts: number[]): number {
+  if (winRates.length !== counts.length) {
+    throw new MetricsError(
+      `winRates and counts differ in length (${winRates.length} vs ${counts.length})`
+    );
+  }
+  const wr: number[] = [];
+  const n: number[] = [];
+  for (let i = 0; i < winRates.length; i++) {
+    if (!Number.isNaN(winRates[i]) && counts[i] > 0) {
+      wr.push(winRates[i]);
+      n.push(counts[i]);
+    }
+  }
+  let weight = 0;
+  let sw = 0;
+  for (let i = 0; i < wr.length; i++) {
+    weight += n[i];
+    sw += n[i] * wr[i];
+  }
+  if (!(weight > 0)) return NaN;
+  const m = sw / weight;
+  let sv = 0;
+  for (let i = 0; i < wr.length; i++) sv += n[i] * (wr[i] - m) ** 2;
+  return m === 0 ? NaN : Math.min(1, Math.sqrt(sv / weight) / Math.abs(m));
+}
+
+export type FragilityBand = 'robust' | 'stable' | 'moderate' | 'fragile' | 'very fragile';
+
+/**
+ * Band for a {@link fragility} score or a {@link tailProfile} `tailScore`: strict `<`
+ * at 0.15, 0.35, 0.55 and 0.75.
+ *
+ * @returns The band, or null for NaN.
+ */
+export function fragilityBand(score: number): FragilityBand | null {
+  if (Number.isNaN(score)) return null;
+  if (score < 0.15) return 'robust';
+  if (score < 0.35) return 'stable';
+  if (score < 0.55) return 'moderate';
+  if (score < 0.75) return 'fragile';
+  return 'very fragile';
 }

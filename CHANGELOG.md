@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.6.0
+
+All of these match Python nanuquant 0.10.0 (rtol 1e-8).
+
+### Added
+- Indicators on prices. Multi-line indicators return an object of arrays:
+  - `bollingerBands(prices, period = 20, k = 2)`: `{ middle, upper, lower }`, the SMA plus and minus `k` population standard deviations.
+  - `macd(prices, fast = 12, slow = 26, signal = 9)` and `ppo(...)`: `{ line, signal, histogram }`. The EMAs are SMA-seeded; the PPO line is `(EMA_fast - EMA_slow) / EMA_slow * 100`; the signal is an SMA-seeded EMA of the line. `fast >= slow` throws `MetricsError`.
+  - `momentum13612w(prices, dates)` (`12 r1 + 4 r3 + 2 r6 + r12`, Keller & Keuning 2014), `momentum13612u(prices, dates)` (the mean of the four) and `sma12Momentum(prices, dates)` (`13 P_0 / sum_{m=0..12} P_m - 1`), as fractions, or in percent with `{ percent: true }`. `P_m` is the price on the latest date on or before `m` calendar months back, by UTC calendar day, ignoring the time of day (Mar 31 minus one month is Feb 28/29); NaN while the history is too short. `dates` must be sorted `Date` objects of the prices' length: a null or invalid date throws `MetricsError`, a non-`Date` throws `TypeError`.
+  - `aroon(high, low, period = 25)`: `{ up, down, oscillator }` over the last `period + 1` bars; on a tie the most recent bar wins.
+- `kde(returns, { points, bandwidth })`: Gaussian kernel density, returning `{ points, density }`. Silverman's bandwidth `0.9 min(sd, IQR / 1.34) n^-0.2` falls back to sd when the IQR is 0; a flat series has no bandwidth and gives NaN density. The default grid is 512 points from `min - 3h` to `max + 3h`, as R's `density()`.
+- Out-of-sample evaluation:
+  - `iota(isValues, oosValue, nOos, { method, lowerIsBetter })`: how many in-sample spreads the OOS metric sits from the in-sample median, weighted by `min(1, sqrt(nOos / 252))`. Methods `'standard'` (std), `'robust'` (IQR / 1.35), `'percentile'` (normal quantile of the percentile rank) and `'auto'`, which needs 10 values and picks robust for skewed or fat-tailed values.
+  - `detectDistribution(values)`, `persistenceRating(iota)` (`100 exp(iota / 2)` rounded half up, clamped to [1, 500]) and `iotaConfidenceInterval(iota, nOos, effectiveN, z = 1.96)`.
+  - `walkForwardWindows(n, { train, test, step, embargo, mode })`: rolling or expanding `[trainStart, trainEnd, testStart, testEnd]` windows, end-exclusive.
+  - `purgedKfold(n, nSplits, { embargo })`: contiguous folds as `[trainIdx, testIdx]` pairs, with `embargo` periods purged on both sides of each test block (a symmetric form of López de Prado's purge and embargo).
+  - `oosAggregate(windowSharpes, windowReturns?, windowMaxDd?)`: Sharpe percentiles, IQR, the median without the best window, the share of positive windows, and return and drawdown percentiles.
+  - `walkForwardDecay(trainMetric, testMetric)`: mean and median `test - train`, the share that decayed, and the slope and r² of test on train.
+- `tailProfile(returns, benchmark?, { quantile = 0.95 })` and the `TailProfile` type: how much of the win rate and of the gains comes from the most extreme days, with a combined `tailScore`.
+- `fragility(winRates, counts)`: count-weighted coefficient of variation of win rates across a parameter grid, capped at 1, NaN when the mean is 0; `fragilityBand(score)` reads it (and `tailScore`) as `'robust'`, `'stable'`, `'moderate'`, `'fragile'` or `'very fragile'`, null for NaN.
+
+### Changed
+- `ema(prices, period, { seed: 'sma' })` seeds the EMA with the mean of the first `period` prices instead of the first price. Not valid with `adjust: true`. The default (`'first'`) is unchanged.
+- `rsi(prices, period, { seed: 'sma' })` seeds Wilder's averages with the plain mean of the first `period` changes; the first value is at price `period` (Wilder 1978, as TA-Lib), and a window with no losses reads 100. The default (`'zero'`) is unchanged.
+- `histogram(returns, { range: [lo, hi] })` spans the bins over a fixed range; values outside fall into the end bins, non-finite values are skipped, and every bin is returned even when empty. `bins` must be a positive integer and the range finite with `lo <= hi` (else `MetricsError`). The default is unchanged.
+
+### Removed
+- `tests/portfolio/rebalance-validation.test.ts`, a credentials-gated test against an external API that never ran in CI.
+
 ## 2.5.0
 
 All of these match Python nanuquant 0.9.1 (rtol 1e-8, most to ~1e-14).
