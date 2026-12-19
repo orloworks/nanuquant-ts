@@ -684,6 +684,14 @@ export interface DrawdownStats {
   currentDdDays: number;
   /** Number of episodes, the open one included. */
   episodes: number;
+  /**
+   * Share of periods whose wealth is strictly under its running peak (drawdown < 0),
+   * 0 for an empty series. Not the episode durations over `n`: an episode's duration
+   * also counts periods flat at the peak before the fall, which are not under water.
+   */
+  timeUnderwater: number;
+  /** Mean drawdown over all periods (<= 0), the periods at a peak included; 0 for an empty series. */
+  avgUnderwater: number;
 }
 
 /**
@@ -698,16 +706,21 @@ export interface DrawdownStats {
  * days for daily data), not calendar days. Wealth at or below zero is ruin
  * (drawdown -1). NaN returns are dropped.
  *
+ * `timeUnderwater` is the share of periods with a drawdown strictly below 0 and
+ * `avgUnderwater` the mean drawdown over all periods. `timeUnderwater` is not the
+ * episode durations over `n`, since a duration also counts periods flat at the peak.
+ *
  * @param returns - Period returns.
  * @returns Deepest, longest, average and current drawdown with their durations,
- *   and the episode count.
+ *   the episode count, and the time spent and average depth under water.
  *
  * @example
  * ```ts
  * // wealth 1.1, 0.935, 0.8415, 0.8836, 1.1486 (new high), 1.0912
  * const s = drawdownStats([0.10, -0.15, -0.10, 0.05, 0.30, -0.05]);
  * // s.maxDd = 0.8415 / 1.1 - 1 = -0.235, s.maxDdDays = 3,
- * // s.currentDd = -0.05, s.currentDdDays = 1, s.episodes = 2
+ * // s.currentDd = -0.05, s.currentDdDays = 1, s.episodes = 2,
+ * // s.timeUnderwater = 4 / 6 (every period but the two new highs)
  * ```
  */
 export function drawdownStats(returns: number[]): DrawdownStats {
@@ -717,6 +730,8 @@ export function drawdownStats(returns: number[]): DrawdownStats {
   let peak = 1.0;
   let trough = 0.0; // deepest drawdown since the current peak
   let days = 0;
+  let underwater = 0; // periods with a drawdown strictly below 0
+  let ddSum = 0;
   const depths: number[] = [];
   const durations: number[] = [];
   for (const r of values) {
@@ -731,7 +746,12 @@ export function drawdownStats(returns: number[]): DrawdownStats {
       days = 0;
     } else {
       days++;
-      trough = Math.min(trough, wealth / peak - 1);
+      const dd = wealth / peak - 1;
+      trough = Math.min(trough, dd);
+      if (dd < 0) {
+        underwater++;
+        ddSum += dd;
+      }
     }
   }
   const currentDd = wealth / peak - 1;
@@ -755,5 +775,7 @@ export function drawdownStats(returns: number[]): DrawdownStats {
     currentDd,
     currentDdDays: currentDd < 0 ? days : 0,
     episodes: depths.length,
+    timeUnderwater: values.length ? underwater / values.length : 0,
+    avgUnderwater: values.length ? ddSum / values.length : 0,
   };
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.9.0 - 2026-12-18
+
+All of these match Python nanuquant 0.13.0 (rtol 1e-8).
+
+### Added
+- `drawdownStats` returns `timeUnderwater`, the share of periods whose wealth is strictly under its running peak, and `avgUnderwater`, the mean drawdown over all periods (periods at a peak count as 0). Both 0 for an empty series. `timeUnderwater` is not the episode durations over `n`: a duration also counts periods flat at the peak.
+- `distribution` reports, for every period, `median`, `p5`, `p95` (linear-interpolation quantiles, numpy's default), `pctPositive` (returns strictly above 0 over all periods) and `skew` / `kurtosis` (the library's `skewness` and `kurtosis`; 0 for a period whose values are all equal). The new `bins` option adds a `histogram` per period, `histogram(values, { bins })`; without it the output has no `histogram` key. A `bins` that is not a positive integer throws `MetricsError`.
+- `worstPeriods(returns, window, { k = 5 })`: the `k` worst non-overlapping windows of `window` consecutive periods, as `{ start, end, return }[]` (inclusive positions, `prod(1 + r) - 1`), worst first. Windows holding a NaN are skipped and a window with a return of -100% or worse is -1. Picked greedily: worst first, the earlier window on a tie, skipping any that overlaps one already taken.
+
 ## 2.8.0
 
 All of these match Python nanuquant 0.12.1 (rtol 1e-8; on SPY, QQQ, BIL and SGOV daily returns the largest difference is 1.3e-14).

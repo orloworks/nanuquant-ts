@@ -200,7 +200,9 @@ export {
   rollingGreeks,
   rollingCagr,
   rollingWinRate,
+  worstPeriods,
 } from "./core/rolling";
+export type { WorstPeriod } from "./core/rolling";
 
 // Timeseries functions
 export type {

@@ -563,9 +563,11 @@ interface DrawdownStats {
   currentDd: number;      // final wealth / running peak - 1
   currentDdDays: number;  // duration of the open episode, 0 when there is none
   episodes: number;       // episode count, the open one included
+  timeUnderwater: number; // share of periods with a drawdown < 0, 0 when empty
+  avgUnderwater: number;  // mean drawdown over all periods (<= 0), 0 when empty
 }
 ```
-Summarises every drawdown episode. An episode starts at a peak in wealth (starting capital 1.0 included) and ends on the first period whose wealth is strictly above that peak, so returning exactly to the peak does not end it. Its duration counts the periods after the peak and before the recovery: flat periods at the peak before the fall count, the recovery period does not, and an open episode counts every period after its peak. Durations are periods, not calendar days. Wealth at or below zero is ruin (-1). NaN returns are dropped.
+Summarises every drawdown episode. An episode starts at a peak in wealth (starting capital 1.0 included) and ends on the first period whose wealth is strictly above that peak, so returning exactly to the peak does not end it. Its duration counts the periods after the peak and before the recovery: flat periods at the peak before the fall count, the recovery period does not, and an open episode counts every period after its peak. Durations are periods, not calendar days. Wealth at or below zero is ruin (-1). NaN returns are dropped. `timeUnderwater` counts only periods strictly under the running peak, so it is not the episode durations over `n` (a duration also counts periods flat at the peak); `avgUnderwater` averages the drawdown over every period, those at a peak counting as 0.
 
 ---
 
@@ -1266,6 +1268,23 @@ function rollingWinRate(
 ```
 Share of positive returns per window (a zero counts as a non-win).
 
+### worstPeriods
+
+```typescript
+function worstPeriods(
+  returns: number[],
+  window: number,
+  options?: { k?: number }  // Default: 5
+): WorstPeriod[]
+
+interface WorstPeriod {
+  start: number;   // first position of the window in the input
+  end: number;     // last position (inclusive)
+  return: number;  // prod(1 + r) - 1 over the window
+}
+```
+The `k` worst non-overlapping windows of `window` consecutive periods, worst first, e.g. `worstPeriods(returns, 63, { k: 3 })` for the worst quarters of daily returns. Positions are those of the input as given: a window holding a NaN is skipped, and one holding a return of -100% or worse is -1. Windows are taken greedily, worst first (the earlier end on a tie), skipping any that shares a period with one already taken. Fewer than `k` windows when fewer fit; `[]` when the series is shorter than `window`. `window` or `k` that is not a positive integer throws `MetricsError`. For every window's return (e.g. its percentiles), use `rollingCagr(returns, { rollingPeriod: w, periodsPerYear: w })`.
+
 ---
 
 ## Timeseries Functions
@@ -1290,6 +1309,13 @@ interface PeriodStats {
   min: number;
   max: number;
   count: number;
+  median: number;       // linear-interpolation quantiles (numpy's default)
+  p5: number;
+  p95: number;
+  pctPositive: number;  // share of values strictly above 0
+  skew: number;         // skewness(values), 0 when all values are equal
+  kurtosis: number;     // excess kurtosis(values), 0 when all values are equal
+  histogram?: HistogramBin[];  // only with distribution's bins option
 }
 
 interface DistributionResult {
@@ -1404,10 +1430,10 @@ Map of "year-Q#" → quarterly return.
 function distribution(
   returns: number[],
   dates: Date[],
-  options?: { compounded?: boolean }
+  options?: { compounded?: boolean; bins?: number }
 ): DistributionResult
 ```
-Statistics for Daily, Weekly, Monthly, Quarterly, Yearly.
+Statistics for Daily, Weekly, Monthly, Quarterly, Yearly (see `PeriodStats`). `skew` and `kurtosis` are the library's `skewness` and `kurtosis` (0 below 3 and 4 values, and for a period whose values are all equal). With `bins`, each period also carries `histogram`: `histogram(values, { bins })`; `bins` must be a positive integer (else `MetricsError`). To compare two series on the same bins, histogram both period value arrays over a shared `range`.
 
 ### periodReturns
 

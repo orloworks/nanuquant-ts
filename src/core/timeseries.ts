@@ -43,7 +43,7 @@ export interface HistogramBin {
 }
 
 /**
- * Period statistics type.
+ * Period statistics type. A field with no values to compute it from is 0.
  */
 export interface PeriodStats {
   values: number[];
@@ -53,6 +53,20 @@ export interface PeriodStats {
   min: number;
   max: number;
   count: number;
+  /** 50th percentile (linear interpolation, numpy's default method). */
+  median: number;
+  /** 5th percentile (linear interpolation). */
+  p5: number;
+  /** 95th percentile (linear interpolation). */
+  p95: number;
+  /** Share of periods with a return strictly above 0 (a zero counts in the denominator). */
+  pctPositive: number;
+  /** {@link skewness} of the values; 0 below 3 values and when all values are equal. */
+  skew: number;
+  /** {@link kurtosis} (excess) of the values; 0 below 4 values and when all values are equal. */
+  kurtosis: number;
+  /** `histogram(values, { bins })`, only when {@link distribution} is given `bins`. */
+  histogram?: HistogramBin[];
 }
 
 /**
@@ -316,11 +330,13 @@ function identifyOutliersIQR(values: number[]): number[] {
  * Compute statistics for a series.
  *
  * @param values - Array of values.
+ * @param bins - When given, also the period's histogram with this many bins.
  * @returns Period statistics.
  */
-function computeStats(values: number[]): PeriodStats {
+function computeStats(values: number[], bins?: number): PeriodStats {
+  let stats: PeriodStats;
   if (values.length === 0) {
-    return {
+    stats = {
       values: [],
       outliers: [],
       mean: 0,
@@ -328,20 +344,37 @@ function computeStats(values: number[]): PeriodStats {
       min: 0,
       max: 0,
       count: 0,
+      median: 0,
+      p5: 0,
+      p95: 0,
+      pctPositive: 0,
+      skew: 0,
+      kurtosis: 0,
+    };
+  } else {
+    const lo = iterMin(values);
+    const hi = iterMax(values);
+    const flat = lo === hi; // no spread: moments undefined, report 0
+    let positive = 0;
+    for (const v of values) if (v > 0) positive++;
+    stats = {
+      values,
+      outliers: identifyOutliersIQR(values),
+      mean: mean(values),
+      std: values.length > 1 ? std(values, 1) : 0,
+      min: lo,
+      max: hi,
+      count: values.length,
+      median: quantile(values, 0.5),
+      p5: quantile(values, 0.05),
+      p95: quantile(values, 0.95),
+      pctPositive: positive / values.length,
+      skew: flat ? 0 : skewness(values),
+      kurtosis: flat ? 0 : kurtosis(values),
     };
   }
-
-  const outliers = identifyOutliersIQR(values);
-
-  return {
-    values,
-    outliers,
-    mean: mean(values),
-    std: values.length > 1 ? std(values, 1) : 0,
-    min: iterMin(values),
-    max: iterMax(values),
-    count: values.length,
-  };
+  if (bins !== undefined) stats.histogram = histogram(values, { bins });
+  return stats;
 }
 
 /**
@@ -571,7 +604,13 @@ export function quarterlyReturns(
  * @param dates - Dates corresponding to returns.
  * @param options - Optional parameters.
  * @param options.compounded - If true, compound returns within each period. Default: true.
- * @returns Distribution statistics for Daily, Weekly, Monthly, Quarterly, Yearly.
+ * @param options.bins - When given, every period also carries `histogram`:
+ *   `histogram(values, { bins })` of that period's values. Must be a positive integer.
+ * @returns Distribution statistics for Daily, Weekly, Monthly, Quarterly, Yearly: the
+ *   values, IQR outliers, mean, std, min, max, count, median, p5, p95 (linear
+ *   interpolation), pctPositive (share strictly above 0), and skew and excess kurtosis
+ *   ({@link skewness} and {@link kurtosis}; 0 for a period whose values are all equal).
+ * @throws MetricsError if `bins` is not a positive integer.
  *
  * @example
  * ```ts
@@ -579,17 +618,27 @@ export function quarterlyReturns(
  * const dates = [new Date('2020-01-01'), new Date('2020-01-02'), ...];
  * distribution(returns, dates);
  * // { Daily: {...}, Weekly: {...}, Monthly: {...}, ... }
+ *
+ * // Two series on the same bins: histogram both over a shared range.
+ * const a = distribution(returnsA, dates).Weekly!.values;
+ * const b = distribution(returnsB, dates).Weekly!.values;
+ * const range: [number, number] = [Math.min(...a, ...b), Math.max(...a, ...b)];
+ * histogram(a, { bins: 20, range });
+ * histogram(b, { bins: 20, range });
  * ```
  */
 export function distribution(
   returns: number[],
   dates: Date[],
-  options: { compounded?: boolean } = {}
+  options: { compounded?: boolean; bins?: number } = {}
 ): DistributionResult {
+  const { compounded = true, bins } = options;
+  if (bins !== undefined && (!Number.isInteger(bins) || bins < 1)) {
+    throw new MetricsError(`bins must be a positive integer, got ${bins}`);
+  }
   const aligned = alignDates(returns, dates);
   const validated = aligned[0];
   dates = aligned[1];
-  const { compounded = true } = options;
 
   if (validated.length === 0) {
     return {};
@@ -602,23 +651,23 @@ export function distribution(
   const result: DistributionResult = {};
 
   // Daily - just the raw returns
-  result.Daily = computeStats(validated);
+  result.Daily = computeStats(validated, bins);
 
   // Weekly
   const weeklyMap = weeklyReturns(validated, dates, { compounded });
-  result.Weekly = computeStats(Array.from(weeklyMap.values()));
+  result.Weekly = computeStats(Array.from(weeklyMap.values()), bins);
 
   // Monthly
   const monthlyMap = monthlyReturns(validated, dates, { compounded });
-  result.Monthly = computeStats(Array.from(monthlyMap.values()));
+  result.Monthly = computeStats(Array.from(monthlyMap.values()), bins);
 
   // Quarterly
   const quarterlyMap = quarterlyReturns(validated, dates, { compounded });
-  result.Quarterly = computeStats(Array.from(quarterlyMap.values()));
+  result.Quarterly = computeStats(Array.from(quarterlyMap.values()), bins);
 
   // Yearly
   const yearlyMap = yearlyReturns(validated, dates, { compounded });
-  result.Yearly = computeStats(Array.from(yearlyMap.values()));
+  result.Yearly = computeStats(Array.from(yearlyMap.values()), bins);
 
   return result;
 }
