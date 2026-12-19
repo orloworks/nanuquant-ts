@@ -30,6 +30,7 @@ export {
 
 // Config
 export { MetricsConfig, getConfig, setConfig, resetConfig } from "./config";
+export type { MetricsConfigOptions } from "./config";
 
 // Exceptions
 export {
@@ -44,6 +45,7 @@ export {
   validateReturns,
   validateMinLength,
   validateBenchmarkMatch,
+  alignPair,
 } from "./core/validation";
 
 // Utilities
@@ -187,7 +189,9 @@ export {
   outlierWinRatio,
   outlierLossRatio,
   outliers,
+  outliersIqr,
   removeOutliers,
+  removeOutliersIqr,
   linearRegression,
   kde,
 } from "./core/distribution";

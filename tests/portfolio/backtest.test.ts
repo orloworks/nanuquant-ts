@@ -15,11 +15,6 @@ describe("walk-forward backtest", () => {
     makeSeries(0.5, T),
     makeSeries(1.0, T),
   ];
-  const backtestReturns = [
-    makeSeries(0.1, T),
-    makeSeries(0.5, T),
-    makeSeries(1.0, T),
-  ];
 
   const baseConfig: RebalanceBacktestConfig = {
     ...DEFAULT_PIPELINE_CONFIG,
@@ -33,7 +28,6 @@ describe("walk-forward backtest", () => {
     const result = runRebalanceBacktest(
       baseConfig,
       strategyReturns,
-      backtestReturns,
     );
     // Warm-up period (lookbackDays) is excluded from metrics
     const measured = T - baseConfig.lookbackDays;
@@ -45,7 +39,6 @@ describe("walk-forward backtest", () => {
     const result = runRebalanceBacktest(
       baseConfig,
       strategyReturns,
-      backtestReturns,
     );
     expect(Number.isFinite(result.sharpe)).toBe(true);
     expect(Number.isFinite(result.calmar)).toBe(true);
@@ -59,7 +52,6 @@ describe("walk-forward backtest", () => {
     const result = runRebalanceBacktest(
       noCostConfig,
       strategyReturns,
-      backtestReturns,
     );
     expect(result.totalCost).toBe(0);
   });
@@ -68,20 +60,17 @@ describe("walk-forward backtest", () => {
     const lowCost = runRebalanceBacktest(
       { ...baseConfig, transactionCostBps: 1 },
       strategyReturns,
-      backtestReturns,
     );
     const highCost = runRebalanceBacktest(
       { ...baseConfig, transactionCostBps: 50 },
       strategyReturns,
-      backtestReturns,
     );
     expect(highCost.totalCost).toBeGreaterThanOrEqual(lowCost.totalCost);
   });
 
   it("single strategy → trivially correct", () => {
     const single = [makeSeries(0.1, T)];
-    const singleBt = [makeSeries(0.1, T)];
-    const result = runRebalanceBacktest(baseConfig, single, singleBt);
+    const result = runRebalanceBacktest(baseConfig, single);
     const measured = T - baseConfig.lookbackDays;
     expect(result.portfolioReturns.length).toBe(measured);
     // Post-warm-up returns should match the single strategy
@@ -103,7 +92,6 @@ describe("walk-forward backtest", () => {
     const result = runRebalanceBacktest(
       config,
       strategyReturns,
-      backtestReturns,
     );
     expect(result.rebalanceCount).toBeGreaterThanOrEqual(1);
     expect(result.rebalanceEvents.length).toBe(result.rebalanceCount);
@@ -117,7 +105,6 @@ describe("walk-forward backtest", () => {
     const result = runRebalanceBacktest(
       baseConfig,
       strategyReturns,
-      backtestReturns,
     );
     expect(result.weightHistory.length).toBeGreaterThanOrEqual(1);
     const initialWeights = result.weightHistory[0].weights;
@@ -134,7 +121,6 @@ describe("walk-forward backtest", () => {
     const result = runRebalanceBacktest(
       config,
       strategyReturns,
-      backtestReturns,
     );
     expect(result.lastPipelineDetail).not.toBeNull();
     expect(result.lastPipelineDetail!.steps.length).toBe(3);
@@ -147,7 +133,6 @@ describe("walk-forward backtest", () => {
     const result = runRebalanceBacktest(
       baseConfig,
       strategyReturns,
-      backtestReturns,
     );
     expect(Array.isArray(result.warnings)).toBe(true);
   });
@@ -162,7 +147,6 @@ describe("walk-forward backtest", () => {
     const result = runRebalanceBacktest(
       customConfig,
       strategyReturns,
-      backtestReturns,
     );
     // Initial weights should match targetWeights
     expect(result.weightHistory[0].weights[0]).toBeCloseTo(0.6, 6);
@@ -181,7 +165,7 @@ describe("walk-forward backtest", () => {
       // no targetWeights
     };
     expect(() =>
-      runRebalanceBacktest(customConfig, strategyReturns, backtestReturns),
+      runRebalanceBacktest(customConfig, strategyReturns),
     ).toThrow(/Custom allocation requires targetWeights/);
   });
 });

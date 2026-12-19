@@ -109,45 +109,39 @@ currentDrawdown(prices); // How far below the running high, as a positive fracti
 
 ```ts
 import {
-  equalWeight, inverseVolatility, riskParity, hrp,
+  equalWeight, inverseVolatility, riskParity, hrp, volatility,
   sampleCovMatrix, shrinkCovMatrix,
-  computeRebalanceWeights,
-  runRebalanceBacktest
+  computeRebalanceWeights, runRebalanceBacktest, DEFAULT_PIPELINE_CONFIG,
 } from 'nanuquant-ts';
 
-// Strategy return series (each inner array = one strategy's returns)
-const strategies = [
-  [0.01, -0.02, 0.015, 0.008, -0.01],
-  [0.005, 0.01, -0.008, 0.012, -0.003],
-  [-0.01, 0.02, 0.005, -0.015, 0.01],
-];
+// Strategy return series (each inner array = one strategy's daily returns)
+const strategies: number[][] = [/* ... */];
 
 // Allocation methods
 equalWeight(3);                                          // [0.333, 0.333, 0.333]
-inverseVolatility(strategies);                           // Lower vol -> higher weight
-riskParity(strategies);                                  // Equal risk contribution
-
-// Covariance estimation
+inverseVolatility(strategies.map((s) => volatility(s))); // Lower vol -> higher weight
 const cov = sampleCovMatrix(strategies);                 // Sample covariance
-const shrunk = shrinkCovMatrix(strategies);               // Ledoit-Wolf
+const { matrix: shrunk } = shrinkCovMatrix(strategies);  // Ledoit-Wolf
+riskParity(cov);                                         // Equal risk contribution
+hrp(strategies);                                         // Hierarchical risk parity
 
-// Full rebalance pipeline
-const result = computeRebalanceWeights({
-  returnMatrix: strategies,
-  method: 'risk_parity',
-  minWeight: 0.05,
-  maxWeight: 0.60,
-  driftThreshold: 0.05,
-  currentWeights: [0.33, 0.33, 0.34],
-});
+// Rebalance pipeline: allocate, clamp to [minWeight, maxWeight], drift-gate
+const { finalWeights } = computeRebalanceWeights(
+  { ...DEFAULT_PIPELINE_CONFIG, allocationMethod: 'risk_parity' },
+  { returnSeries: strategies, currentWeights: [0.33, 0.33, 0.34] },
+);
 
 // Walk-forward backtest
-const backtest = runRebalanceBacktest({
-  returnMatrix: strategies,
-  method: 'inverse_volatility',
-  rebalanceFrequency: 'weekly',
-  transactionCostBps: 10,
-});
+const backtest = runRebalanceBacktest(
+  {
+    ...DEFAULT_PIPELINE_CONFIG,
+    lookbackDays: 60,
+    rebalanceFrequency: 'monthly',
+    transactionCostBps: 10,
+    initialCapital: 100_000,
+  },
+  strategies,
+);
 ```
 
 ### Risk of Current Holdings
@@ -201,7 +195,6 @@ setConfig(new MetricsConfig({
   riskFreeRate: 0.04,    // 4% risk-free rate
   periodsPerYear: 252,   // Trading days
   ddof: 1,               // Sample std deviation
-  varConfidence: 0.95,   // 95% VaR confidence
 }));
 
 // Per-call overrides always available

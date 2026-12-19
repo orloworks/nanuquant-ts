@@ -2,8 +2,6 @@
  * Global configuration for nanuquant.
  */
 
-import { FrequencyType } from './types';
-
 /**
  * Configuration options for MetricsConfig.
  */
@@ -12,15 +10,6 @@ export interface MetricsConfigOptions {
   riskFreeRate?: number;
   /** Number of trading periods per year for annualization. Default: 252 */
   periodsPerYear?: number;
-  /** Expected frequency of return data. Default: "D"
-   * @deprecated No function reads it; it will be removed in the next major version. */
-  frequency?: FrequencyType;
-  /** Confidence level for Value at Risk calculations. Default: 0.95
-   * @deprecated No function reads it; pass `confidence` to the VaR function. */
-  varConfidence?: number;
-  /** Default window size for rolling calculations. Default: 252
-   * @deprecated No function reads it; pass the window to the rolling function. */
-  rollingWindow?: number;
   /** Minimum Acceptable Return for Sortino ratio and related metrics. Default: 0.0 */
   mar?: number;
   /** Delta degrees of freedom for standard deviation calculations. Default: 1 */
@@ -35,12 +24,6 @@ export class MetricsConfig {
   public readonly riskFreeRate: number;
   /** Number of trading periods per year for annualization. */
   public readonly periodsPerYear: number;
-  /** @deprecated No function reads it. */
-  public readonly frequency: FrequencyType;
-  /** @deprecated No function reads it; pass `confidence` to the VaR function. */
-  public readonly varConfidence: number;
-  /** @deprecated No function reads it; pass the window to the rolling function. */
-  public readonly rollingWindow: number;
   /** Minimum Acceptable Return for Sortino ratio and related metrics. */
   public readonly mar: number;
   /** Delta degrees of freedom for standard deviation calculations. */
@@ -49,9 +32,6 @@ export class MetricsConfig {
   constructor(options: MetricsConfigOptions = {}) {
     this.riskFreeRate = options.riskFreeRate ?? 0.0;
     this.periodsPerYear = options.periodsPerYear ?? 252;
-    this.frequency = options.frequency ?? 'D';
-    this.varConfidence = options.varConfidence ?? 0.95;
-    this.rollingWindow = options.rollingWindow ?? 252;
     this.mar = options.mar ?? 0.0;
     this.ddof = options.ddof ?? 1;
   }

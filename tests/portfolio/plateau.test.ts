@@ -78,7 +78,6 @@ describe("plateau detection", () => {
   describe("runPlateauSweep", () => {
     const T = 200;
     const strategyReturns = [makeSeries(0.1, T), makeSeries(0.5, T)];
-    const backtestReturns = [makeSeries(0.1, T), makeSeries(0.5, T)];
 
     const smallSweep: PlateauSweepConfig = {
       methods: ["equal_weight", "inverse_volatility"],
@@ -93,7 +92,6 @@ describe("plateau detection", () => {
       const result = runPlateauSweep(
         smallSweep,
         strategyReturns,
-        backtestReturns,
       );
       expect(result.grid.length).toBe(2); // 2 methods
     });
@@ -102,7 +100,6 @@ describe("plateau detection", () => {
       const result = runPlateauSweep(
         smallSweep,
         strategyReturns,
-        backtestReturns,
       );
       expect(result.robustnessScore).toBeGreaterThanOrEqual(0);
       expect(result.robustnessScore).toBeLessThanOrEqual(1);
@@ -112,7 +109,6 @@ describe("plateau detection", () => {
       const result = runPlateauSweep(
         smallSweep,
         strategyReturns,
-        backtestReturns,
       );
       expect(result.plateauWidth).toBeGreaterThanOrEqual(0);
       expect(result.plateauWidth).toBeLessThanOrEqual(1);
@@ -122,7 +118,6 @@ describe("plateau detection", () => {
       const result = runPlateauSweep(
         smallSweep,
         strategyReturns,
-        backtestReturns,
       );
       expect(result.sensitivityByDimension).toBeDefined();
       expect(typeof result.sensitivityByDimension.method).toBe("number");
@@ -132,7 +127,6 @@ describe("plateau detection", () => {
       const result = runPlateauSweep(
         smallSweep,
         strategyReturns,
-        backtestReturns,
       );
       const maxSharpe = Math.max(...result.grid.map((g) => g.sharpe));
       expect(result.bestPoint.sharpe).toBe(maxSharpe);
@@ -142,7 +136,6 @@ describe("plateau detection", () => {
       const result = runPlateauSweep(
         smallSweep,
         strategyReturns,
-        backtestReturns,
       );
       const p = result.grid[0].params;
       expect(p).toHaveProperty("maxWeight");

@@ -36,9 +36,6 @@ Complete API reference for all exported functions, types, and classes.
 class MetricsConfig {
   readonly riskFreeRate: number;    // Default: 0.0
   readonly periodsPerYear: number;  // Default: 252
-  readonly frequency: FrequencyType; // Default: 'D'
-  readonly varConfidence: number;   // Default: 0.95
-  readonly rollingWindow: number;   // Default: 252
   readonly mar: number;             // Default: 0.0 (Minimum Acceptable Return)
   readonly ddof: number;            // Default: 1 (degrees of freedom)
 
@@ -1200,6 +1197,14 @@ function removeOutliers(
 ```
 Returns with outliers removed. Default q=0.95.
 
+### outliersIqr
+
+```typescript
+function outliersIqr(returns: number[]): number[]
+function removeOutliersIqr(returns: number[]): number[]
+```
+`outliersIqr` returns the values outside the Tukey fences `[Q1 - 1.5 IQR, Q3 + 1.5 IQR]` (linear-interpolation quartiles); `removeOutliersIqr` returns the rest. Both keep input order, drop NaN, and give `[]` for empty input.
+
 ### linearRegression
 
 ```typescript
@@ -1704,37 +1709,42 @@ function ewmaCovMatrix(returnSeries: number[][], halfLife?: number /* 63 */): Co
 ```typescript
 function equalWeight(n: number): number[]
 function inverseVolatility(volatilities: number[]): number[]
-function riskParity(returnMatrix: number[][]): number[]
-function hrp(returnMatrix: number[][]): number[]
+function riskParity(covMatrix: number[][], maxIter?: number, tol?: number, warnings?: string[]): number[]
+function hrp(returnSeries: number[][], precomputedCov?: number[][]): number[]
 ```
 - `equalWeight` - 1/N allocation; empty for `n = 0`, `MetricsError` for `n < 0`
 - `inverseVolatility` - Weight inversely proportional to volatility; an asset with zero, negative, NaN or infinite volatility gets 0; equal weights when no asset has a positive finite one
-- `riskParity` - Iterative fixed-point solve for equal risk contribution
-- `hrp` - Hierarchical Risk Parity using Ward linkage clustering
+- `riskParity` - Iterative fixed-point solve for equal risk contribution on a covariance matrix (defaults `maxIter = 100`, `tol = 1e-8`); a note is pushed to `warnings` when it does not converge
+- `hrp` - Hierarchical Risk Parity using Ward linkage clustering, from one return series per asset; pass `precomputedCov` to reuse a covariance matrix
 
 ### Rebalance Pipeline
 
 ```typescript
 interface PipelineConfig {
-  method: 'equal_weight' | 'inverse_volatility' | 'risk_parity' | 'hrp' | 'custom';
-  minWeight?: number;
-  maxWeight?: number;
-  driftThreshold?: number;
-  currentWeights?: number[];
-  customWeights?: number[];
-  covMethod?: 'sample' | 'shrink' | 'ewma';
-  ewmaHalfLife?: number;
-  lookbackDays?: number;
+  allocationMethod: 'equal_weight' | 'inverse_volatility' | 'risk_parity' | 'hrp' | 'custom';
+  covarianceMethod: 'sample' | 'ledoit_wolf' | 'ewma';
+  ewmaHalfLife: number;
+  minWeight: number;
+  maxWeight: number;
+  driftThreshold: number;
+}
+// DEFAULT_PIPELINE_CONFIG: inverse_volatility, ledoit_wolf, half-life 63, weights in [0.02, 0.6], drift 0.05
+
+interface PipelineData {
+  returnSeries: number[][];  // returnSeries[i]: strategy i's returns over the lookback window
+  currentWeights: number[];  // for the drift gate
+  targetWeights?: number[];  // for 'custom'
 }
 
 interface PipelineResult {
-  weights: number[];
-  rebalance: boolean;
-  method: string;
-  steps: PipelineStepSnapshot[];
+  baseWeights: number[];
+  finalWeights: number[];
+  shouldRebalance: boolean;
+  maxDrift: number;
+  warnings: string[];
 }
 
-function computeRebalanceWeights(config: PipelineConfig & { returnMatrix: number[][] }): PipelineResult
+function computeRebalanceWeights(config: PipelineConfig, data: PipelineData): PipelineResult
 function renormalize(weights: number[]): number[]
 ```
 3-step pipeline: (1) Allocate base weights, (2) Constrain to min/max bounds, (3) Gate rebalance by drift threshold.
@@ -1742,26 +1752,39 @@ function renormalize(weights: number[]): number[]
 ### Backtest
 
 ```typescript
-interface RebalanceBacktestConfig {
-  returnMatrix: number[][];
-  method: string;
-  rebalanceFrequency: 'daily' | 'weekly' | 'monthly';
-  transactionCostBps?: number;
-  warmUpDays?: number;
-  minWeight?: number;
-  maxWeight?: number;
+interface RebalanceBacktestConfig extends PipelineConfig {
+  lookbackDays: number;
+  rebalanceFrequency: 'weekly' | 'monthly' | 'quarterly' | 'semiannual' | 'annual';
+  transactionCostBps: number;
+  initialCapital: number;
+  targetWeights?: number[];  // for 'custom'
 }
 
 interface RebalanceBacktestResult {
   portfolioCurve: number[];
-  buyAndHoldCurve: number[];
-  metrics: CurveMetrics;
-  buyAndHoldMetrics: CurveMetrics;
+  portfolioReturns: number[];
+  sharpe: number;
+  calmar: number;
+  maxDrawdown: number;
+  totalReturn: number;
+  annualizedReturn: number;
+  volatility: number;
+  rebalanceCount: number;
+  totalTurnover: number;
+  totalCost: number;
+  weightHistory: { day: number; weights: number[] }[];
   rebalanceEvents: RebalanceEvent[];
-  weightHistory: number[][];
+  buyAndHoldCurve: number[];
+  buyAndHoldMetrics: CurveMetrics;
+  lastPipelineDetail: PipelineDetail | null;
+  warnings: string[];
+  warmUpDays: number;  // days excluded from the curve; weightHistory and rebalanceEvents use absolute days
 }
 
-function runRebalanceBacktest(config: RebalanceBacktestConfig): RebalanceBacktestResult
+function runRebalanceBacktest(
+  config: RebalanceBacktestConfig,
+  strategyReturns: number[][]  // strategyReturns[i][t]: strategy i, day t
+): RebalanceBacktestResult
 ```
 Walk-forward rebalance backtester. No look-ahead bias. Tracks transaction costs, rebalance events, and provides buy-and-hold baseline.
 
@@ -1777,13 +1800,11 @@ const OBJECTIVE_LABELS: Record<OptimizationObjective, string>;
 function objectiveScore(objective: OptimizationObjective, portfolioReturns: number[]): number
 
 interface OptimizerConfig {
-  returnMatrix: number[][];
-  objective?: OptimizationObjective;
-  minWeight?: number;
-  maxWeight?: number;
-  restarts?: number;
-  maxIterations?: number;
-  seed?: number;
+  maxIterations: number;  // default 500
+  tolerance: number;      // default 1e-8
+  initialStep: number;    // default 0.05
+  restarts: number;       // default 4
+  seed?: number;          // deterministic restarts
 }
 
 interface OptimizeWeightsResult {
@@ -1809,24 +1830,42 @@ Nelder-Mead simplex optimizer with softmax weight transform. Zero external depen
 
 ```typescript
 interface PlateauSweepConfig {
-  returnMatrix: number[][];
-  methods?: string[];
-  maxDrawdownLimit?: number;
-  maxGridPoints?: number;
+  methods: PipelineConfig['allocationMethod'][];
+  lookbacks: number[];
+  frequencies: RebalanceBacktestConfig['rebalanceFrequency'][];
+  maxWeights: number[];
+  driftThresholds: number[];
+  ewmaHalfLifes: number[];         // swept only for risk_parity and hrp
+  transactionCosts?: number[];     // bps, default [5]
+  maxGridPoints?: number;          // default 2000
+  covarianceMethod?: PipelineConfig['covarianceMethod']; // default 'ledoit_wolf'
+  minWeight?: number;              // default 0.02
+  initialCapital?: number;         // default 100000
+}
+
+interface GridPoint {
+  params: Record<string, string | number | boolean>;
+  sharpe: number;
+  maxDD: number;
+  calmar: number;
+  totalReturn: number;
 }
 
 interface PlateauAnalysis {
+  grid: GridPoint[];
   bestPoint: GridPoint;
+  robustnessScore: number;
   plateauWidth: number;
   smoothness: number;
-  robustnessScore: number;
-  grid: GridPoint[];
+  worstCaseRatio: number;
+  baselineBeatRate: number;
+  sensitivityByDimension: Record<string, number>;
 }
 
-function generateGrid(config: PlateauSweepConfig): GridPoint[]
-function runPlateauSweep(config: PlateauSweepConfig): PlateauAnalysis
+function generateGrid(sweep: PlateauSweepConfig): RebalanceBacktestConfig[]
+function runPlateauSweep(sweep: PlateauSweepConfig, strategyReturns: number[][]): PlateauAnalysis
 ```
-Parameter grid search across allocation methods. Filters by max drawdown, computes robustness metrics (plateau width, smoothness, worst-case ratio).
+Parameter grid search across allocation methods. Picks the best Sharpe among points with a max drawdown better than -25% (all points if none qualify), computes robustness metrics (plateau width, smoothness, worst-case ratio).
 
 ### Trust Haircut
 
@@ -1834,15 +1873,16 @@ Parameter grid search across allocation methods. Filters by max drawdown, comput
 type TrustBandPreset = 'lenient' | 'default' | 'strict';
 
 interface TrustHaircutResult {
-  multiplier: number;     // 0 to 1
-  deviation: number;
-  activeDays: number;
+  liveReturn: number;       // compounded
+  backtestReturn: number;   // compounded
+  deviation: number;        // |liveReturn - backtestReturn|
+  trustMultiplier: number;  // 0 to 1
 }
 
 function computeTrustMultiplier(
   liveReturns: number[],
   backtestReturns: number[],
-  options?: { preset?: TrustBandPreset; minDays?: number }
+  preset?: TrustBandPreset  // default 'default'
 ): TrustHaircutResult
 
 function interpolateBands(deviation: number, bands: TrustBand[]): number
@@ -1855,13 +1895,14 @@ Computes trust multiplier from live vs backtest return deviation. Uses absolute 
 type CorrelationTierSet = 'lenient' | 'default' | 'strict';
 
 interface CorrelationReducerResult {
-  multipliers: number[];           // per-strategy, floor 0.10
   pairs: PairCorrelationResult[];
+  corrMultipliers: number[];       // per-strategy, floor 0.10
 }
 
 function computeCorrelationMultipliers(
-  returnMatrix: number[][],
-  options?: { tierSet?: CorrelationTierSet }
+  returnSeries: number[][],
+  tierSet?: CorrelationTierSet,    // default 'default'
+  rollingWindow?: number           // default 63
 ): CorrelationReducerResult
 ```
 Pairwise correlation analysis with penalty tiers. Computes static/downside correlation, rolling trends, and produces per-strategy multipliers with 0.10 floor.
