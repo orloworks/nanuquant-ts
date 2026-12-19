@@ -44,6 +44,7 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Significance**: `neweyWestTTest` (mean return > 0, autocorrelation-robust), `benjaminiHochberg` (false discovery rate)
 - **Robustness**: `tailProfile` (how much of the edge sits in the extreme days), `fragility`, `fragilityBand`
 - **Out-of-sample**: `iota`, `detectDistribution`, `persistenceRating`, `iotaConfidenceInterval`, `walkForwardWindows`, `purgedKfold`, `oosAggregate`, `walkForwardDecay`
+- **Resampling** (seeded, same draws as the Python port): `optimalBlockLength`, `bootstrapMeanDifference`, `sliceGrowthBootstrap`, `pathPermutationDrawdown`, `realityCheck`, `spaTest`, `romanoWolf`, `monteCarlo`
 - **Correlation**: `correlation`, `covariance`, `downsideCorrelation`, `upsideCorrelation`, `rollingCorrelation`
 - **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`, `linearRegression`, `kde`
 - **Rolling**: `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks`, `rollingCagr`, `rollingWinRate`
@@ -255,6 +256,8 @@ See [API.md](./API.md) for the complete API reference.
 ## Acknowledgments
 
 [**QuantStats**](https://github.com/ranaroussi/quantstats) by Ran Aroussi was the original inspiration. It introduced a clean API for portfolio analytics in Python and popularized many of the metric naming conventions used here. NanuQuant goes further -- full portfolio optimization, walk-forward backtesting, covariance estimation, and advanced risk metrics -- but QuantStats deserves credit for pointing the way. If you need tearsheets, that's still QuantStats' strength.
+
+The resampling functions draw from [xoshiro128**](https://prng.di.unimi.it/) by David Blackman and Sebastiano Vigna (public domain, CC0), seeded per stream with Vigna's splitmix64 (public domain).
 
 ## Related Projects
 
