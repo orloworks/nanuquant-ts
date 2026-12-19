@@ -15,7 +15,6 @@ import {
   mean,
   std,
   sum,
-  filter,
   quantile,
   map,
 } from './utils';
@@ -102,14 +101,21 @@ export function sortino(
 
   // Calculate downside deviation (non-annualized)
   const n = adjustedReturns.length;
-  const negativeReturns = filter(adjustedReturns, (r) => r < 0);
+  let nNegative = 0;
+  let squaredSum = 0;
+  for (let i = 0; i < n; i++) {
+    const r = adjustedReturns[i];
+    if (r < 0) {
+      squaredSum += r * r;
+      nNegative++;
+    }
+  }
 
-  if (negativeReturns.length === 0) {
+  if (nNegative === 0) {
     const meanRet = mean(adjustedReturns);
     return meanRet > 0 ? Infinity : 0.0;
   }
 
-  const squaredSum = sum(map(negativeReturns, (r) => r * r));
   const downside = Math.sqrt(squaredSum / n);
 
   if (downside === 0) {
@@ -211,13 +217,14 @@ export function omega(
   }
 
   // Calculate gains and losses relative to threshold
-  const returnsLessThresh = map(adjustedReturns, (r) => r - thresholdPerPeriod);
-
-  const gains = filter(returnsLessThresh, (r) => r > 0);
-  const losses = filter(returnsLessThresh, (r) => r < 0);
-
-  const sumGains = gains.length > 0 ? sum(gains) : 0.0;
-  const sumLosses = losses.length > 0 ? Math.abs(sum(losses)) : 0.0;
+  let sumGains = 0;
+  let lossTotal = 0;
+  for (let i = 0; i < adjustedReturns.length; i++) {
+    const d = adjustedReturns[i] - thresholdPerPeriod;
+    if (d > 0) sumGains += d;
+    else if (d < 0) lossTotal += d;
+  }
+  const sumLosses = Math.abs(lossTotal);
 
   if (sumLosses === 0) {
     return sumGains > 0 ? Infinity : NaN;
@@ -244,9 +251,14 @@ export function gainToPainRatio(returns: number[]): number {
     return 0.0;
   }
 
-  const totalReturn = sum(validated);
-  const losses = filter(validated, (r) => r < 0);
-  const sumAbsLosses = losses.length > 0 ? Math.abs(sum(losses)) : 0.0;
+  let totalReturn = 0;
+  let lossTotal = 0;
+  for (let i = 0; i < validated.length; i++) {
+    const r = validated[i];
+    totalReturn += r;
+    if (r < 0) lossTotal += r;
+  }
+  const sumAbsLosses = Math.abs(lossTotal);
 
   if (sumAbsLosses === 0) {
     return totalReturn > 0 ? Infinity : 0.0;

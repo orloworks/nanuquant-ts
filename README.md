@@ -211,18 +211,19 @@ resetConfig(); // Back to defaults
 
 ## Performance
 
-Median time per call on 8,298 daily SPY returns (Apple M1 Pro; Node 26, Python 3.11 with Polars 1.37). Same input to all three; values agree to 1e-8 or better.
+Median time per call on 8,298 daily SPY returns (Apple M1 Pro; Node 26, Python 3.11 with Polars 1.37). Same input to all three; values agree to 1e-8 or better. nanuquant-ts column as of 2.4.1.
 
 | Metric | nanuquant-ts | nanuquant (Python) | QuantStats |
 |--------|-------------:|-------------------:|-----------:|
-| sharpe | 0.050 ms | 0.011 ms | 0.326 ms |
-| volatility | 0.021 ms | 0.007 ms | 0.308 ms |
-| var (95%) | 0.029 ms | 0.032 ms | 0.369 ms |
-| max_drawdown | 0.164 ms | 0.208 ms | 0.511 ms |
-| calmar | 0.170 ms | 0.238 ms | 0.950 ms |
-| kelly_criterion | 0.382 ms | 0.038 ms | 2.002 ms |
+| sharpe | 0.047 ms | 0.011 ms | 0.326 ms |
+| volatility | 0.020 ms | 0.007 ms | 0.308 ms |
+| var (95%) | 0.030 ms | 0.032 ms | 0.369 ms |
+| max_drawdown | 0.016 ms | 0.208 ms | 0.511 ms |
+| calmar | 0.148 ms | 0.238 ms | 0.950 ms |
+| kelly_criterion | 0.154 ms | 0.038 ms | 2.002 ms |
+| tail_ratio | 0.089 ms | 0.055 ms | 0.615 ms |
 
-Across the 24 benchmarked metrics nanuquant-ts is a median **5x faster than QuantStats** on this series (27x on 1,000 periods), and Python nanuquant 30x. The full three-way tables, per dataset size, are in nanuquant's [docs/benchmarks.md](https://github.com/orloworks/nanuquant/blob/main/docs/benchmarks.md); reproduce them with `benchmarks/run_benchmarks.py --ts-repo <this checkout>` there, which runs [`bench/bench.mjs`](bench/bench.mjs).
+Across the 24 benchmarked metrics nanuquant-ts is a median **15x faster than QuantStats** on this series (Python nanuquant 30x), and none is slower than QuantStats. The full three-way tables, per dataset size, are in nanuquant's [docs/benchmarks.md](https://github.com/orloworks/nanuquant/blob/main/docs/benchmarks.md); reproduce them with `benchmarks/run_benchmarks.py --ts-repo <this checkout>` there, which runs [`bench/bench.mjs`](bench/bench.mjs).
 
 ## QuantStats compatibility
 

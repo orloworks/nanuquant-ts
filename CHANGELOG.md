@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.1
+
+### Changed
+- Faster on long series, same results (bit-identical except `skewness`, ~1e-16). On 10,000 periods the 24 benchmarked metrics are a median 5x faster than before, and 12.6x faster than QuantStats (was 3.8x); on SPY's 8,298 days, 15x (was 5x). `quantile` uses quickselect instead of a full sort (`tailRatio` 8.7x, `commonSenseRatio` 7.6x, also `historicalVar`, `outliers`); `avgWin`, `avgLoss`, `winRate`, `profitFactor`, `omega`, `sortino`, `gainToPainRatio`, `cvar`, `historicalCvar`, `downsideDeviation`, `ulcerIndex`, `skewness` and `kurtosis` use inline loops instead of callback helpers V8 cannot inline (5-14x); `maxDrawdown` no longer builds the drawdown series (7.7x).
+
 ## 2.4.0
 
 ### Added

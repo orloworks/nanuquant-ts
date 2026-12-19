@@ -8,10 +8,6 @@ import { getConfig } from '../config';
 import {
   getAnnualizationFactor,
   safeDivide,
-  mean,
-  sum,
-  filter,
-  count,
   max as arrayMax,
   min as arrayMin,
 } from './utils';
@@ -162,14 +158,18 @@ export function avgReturn(
   options: { excludeZeros?: boolean } = {}
 ): number {
   const { excludeZeros = true } = options;
-  let validated = validateReturns(returns, { allowEmpty: true });
+  const validated = validateReturns(returns, { allowEmpty: true });
   // QuantStats convention: a zero-return period is a period without a position.
-  if (excludeZeros) validated = filter(validated, (r) => r !== 0);
-  if (validated.length === 0) {
-    return 0.0;
+  // Inline loops (here and below): callback helpers can't be inlined by V8 and cost ~10x on long series.
+  let total = 0;
+  let n = 0;
+  for (let i = 0; i < validated.length; i++) {
+    const r = validated[i];
+    if (excludeZeros && r === 0) continue;
+    total += r;
+    n++;
   }
-
-  return mean(validated);
+  return n === 0 ? 0.0 : total / n;
 }
 
 /**
@@ -190,12 +190,15 @@ export function avgWin(returns: number[]): number {
     return 0.0;
   }
 
-  const wins = filter(validated, (r) => r > 0);
-  if (wins.length === 0) {
-    return 0.0;
+  let total = 0;
+  let n = 0;
+  for (let i = 0; i < validated.length; i++) {
+    if (validated[i] > 0) {
+      total += validated[i];
+      n++;
+    }
   }
-
-  return mean(wins);
+  return n === 0 ? 0.0 : total / n;
 }
 
 /**
@@ -217,12 +220,15 @@ export function avgLoss(returns: number[]): number {
     return 0.0;
   }
 
-  const losses = filter(validated, (r) => r < 0);
-  if (losses.length === 0) {
-    return 0.0;
+  let total = 0;
+  let n = 0;
+  for (let i = 0; i < validated.length; i++) {
+    if (validated[i] < 0) {
+      total += validated[i];
+      n++;
+    }
   }
-
-  return mean(losses);
+  return n === 0 ? 0.0 : total / n;
 }
 
 /**
@@ -290,9 +296,14 @@ export function winRate(
     return 0.0;
   }
 
-  const nWins = count(validated, (r) => r > 0);
+  let nWins = 0;
+  let nZero = 0;
+  for (let i = 0; i < validated.length; i++) {
+    if (validated[i] > 0) nWins++;
+    else if (validated[i] === 0) nZero++;
+  }
   // QuantStats convention: zero-return periods are left out of the denominator.
-  const nCounted = excludeZeros ? count(validated, (r) => r !== 0) : validated.length;
+  const nCounted = excludeZeros ? validated.length - nZero : validated.length;
   return safeDivide(nWins, nCounted, 0.0);
 }
 
@@ -345,11 +356,14 @@ export function profitFactor(returns: number[]): number {
     return 0.0;
   }
 
-  const wins = filter(validated, (r) => r > 0);
-  const losses = filter(validated, (r) => r < 0);
-
-  const sumWins = wins.length > 0 ? sum(wins) : 0.0;
-  const sumLosses = losses.length > 0 ? Math.abs(sum(losses)) : 0.0;
+  let sumWins = 0;
+  let lossTotal = 0;
+  for (let i = 0; i < validated.length; i++) {
+    const r = validated[i];
+    if (r > 0) sumWins += r;
+    else if (r < 0) lossTotal += r;
+  }
+  const sumLosses = Math.abs(lossTotal);
 
   if (sumLosses === 0) {
     return sumWins > 0 ? Infinity : 0.0;

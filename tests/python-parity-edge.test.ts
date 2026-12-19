@@ -45,6 +45,9 @@ describe("python parity: drawdown from starting capital", () => {
   it("ruin stays at -1, gaps stay positional", () => {
     close(toDrawdownSeries([0.1, -1.5, 0.2, NaN, 0.3]), [0, -1, -1, -1, -1]);
     close(toDrawdownSeries([0.1, NaN, -0.2, 0.05]), [0, null, -0.2, -0.16]);
+    // maxDrawdown runs its own loop: ruin (wealth < 0 or exactly 0) must still pin it at -1.
+    expect(maxDrawdown([0.1, -1.5, 0.2])).toBe(-1);
+    expect(maxDrawdown([-1, 0.5])).toBe(-1);
   });
   it("drawdownDetails: inception peak is -1, gaps not counted", () => {
     const d = drawdownDetails([-0.1, 0.05, NaN, 0.1, -0.02, 0.01]);
