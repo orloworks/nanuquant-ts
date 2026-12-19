@@ -6,6 +6,7 @@
 
 import { mean, std, sum } from './utils';
 import { alignPair, validateBenchmarkMatch, validateWindow } from './validation';
+import { toDrawdownSeries } from './risk';
 
 /**
  * Calculate Pearson correlation coefficient.
@@ -238,4 +239,39 @@ export function rollingCorrelation(
   }
 
   return result;
+}
+
+/**
+ * Pearson correlation of two return series' drawdown series: whether the two are
+ * under water at the same time and by proportionate amounts, which return
+ * correlation (day-to-day moves) can miss.
+ *
+ * Only periods where both returns are present are kept, and the drawdowns are
+ * computed on those periods, so both wealth paths skip the same days. Drawdown series
+ * are persistent, so this is noisier than its value suggests; compare it with the
+ * return correlation rather than test it as if the periods were independent.
+ *
+ * @param returnsA - Period returns.
+ * @param returnsB - Period returns observed on the same periods.
+ * @returns Correlation in [-1, 1]. NaN when either series never draws down, its
+ *   drawdown series is constant (e.g. ruined from the first period), or fewer than
+ *   two periods have both returns.
+ * @throws BenchmarkMismatchError if the series differ in length.
+ * @throws EmptySeriesError if no period has both returns.
+ *
+ * @example
+ * ```ts
+ * drawdownCorrelation(
+ *   [0.01, -0.03, -0.02, 0.04, 0.01, -0.01],
+ *   [0.02, -0.02, -0.03, 0.03, 0.02, -0.02]
+ * ); // 0.9219
+ * ```
+ */
+export function drawdownCorrelation(returnsA: number[], returnsB: number[]): number {
+  const [a, b] = alignPair(returnsA, returnsB);
+  const ddA = toDrawdownSeries(a);
+  const ddB = toDrawdownSeries(b);
+  const flat = (dd: number[]): boolean => dd.every((v) => v === dd[0]);
+  if (ddA.length < 2 || flat(ddA) || flat(ddB)) return NaN;
+  return Math.max(-1, Math.min(1, correlation(ddA, ddB)));
 }

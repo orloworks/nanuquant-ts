@@ -305,6 +305,23 @@ Returns minus a risk-free rate, position by position. A `number` is an annualize
 
 `sharpe`, `sortino`, `omega`, `rollingSharpe` and `rollingSortino` accept the same `RiskFree` in `riskFreeRate`. Point metrics drop a period with a missing risk-free value; rolling metrics make its windows NaN. Metrics that apply the rate once to an annual figure (`treynorRatio`, `ulcerPerformanceIndex`) take a rate only; pass them `excessReturns(r, series)` with rate 0 instead.
 
+### leveredReturns
+
+```typescript
+function leveredReturns(
+  returns: number[],
+  leverage: number | number[],   // >= 0; a series must match returns in length
+  financingRate?: RiskFree,      // Default: 0
+  periodsPerYear?: number        // Default: config (252), for a scalar rate
+): number[]
+```
+Returns of holding the series at `leverage` times, borrowing (or, below 1, lending) the difference at `financingRate`: `L r - (L - 1) f`. The rate works as in `excessReturns`: a number is annual and de-annualised by `periodsPerYear`; a series is a per-period cash proxy return (gaps forward-filled, leading gaps back-filled). The first period at or below -1 is ruin: it reads -1 and every later non-NaN period 0. NaN returns, or NaN entries in a leverage series, give NaN. A negative or infinite leverage, a NaN scalar leverage, or a leverage series of the wrong length throws `MetricsError`.
+
+```typescript
+leveredReturns([0.01, -0.02], 2);            // [0.02, -0.04]
+leveredReturns(spy, 2, bilDailyReturns);     // 2x SPY financed at the T-bill rate
+```
+
 ### comp
 
 ```typescript
@@ -1061,6 +1078,13 @@ function rollingCorrelation(
 ```
 Pearson correlation of each trailing window, positional like the [rolling metrics](#rolling-metrics): NaN for the first `windowSize - 1` values, for any window where either series has a missing value, and where either series is flat over the window. Series of different lengths throw `BenchmarkMismatchError`.
 
+### drawdownCorrelation
+
+```typescript
+function drawdownCorrelation(returnsA: number[], returnsB: number[]): number
+```
+Correlation of the two drawdown series (`toDrawdownSeries` of each, on the rows where both are present): whether the two are under water at the same time and by proportionate amounts, which return correlation can miss. NaN for fewer than 2 rows or when either series is never in drawdown. Series of different lengths throw `BenchmarkMismatchError`.
+
 ---
 
 ## Distribution Metrics
@@ -1503,32 +1527,56 @@ High-accuracy normal quantile: Acklam's algorithm refined by one Halley step on 
 
 ```typescript
 interface TwrEntry {
-  date: Date;
-  portfolioValue: number;
-  transfer?: number;
+  value: number;            // end-of-period account value
+  transferAmount?: number;  // flow in that period: + deposit, - withdrawal
 }
 
 function twr(entries: TwrEntry[]): number
 ```
-Time-Weighted Return using geometric linking across sub-periods. Removes the impact of external cash flows.
+Time-Weighted Return: `prod_t (V_t - F_t) / V_{t-1} - 1`, so deposits and withdrawals do not count as performance. A missing (NaN or infinite) value is bridged: the sub-period runs from the last valid value to the next one, and the flows in between count against it. A missing transfer (undefined or NaN) is 0; an infinite transfer throws `MetricsError`. Returns 0 for fewer than 2 entries or a first value that is not positive and finite; -1 when the account is wiped out (a later period with no capital adds nothing); NaN for a negative value or flows that do not fit the values (a negative growth factor).
 
 ### mwr
 
 ```typescript
 interface MwrCashFlow {
   date: Date;
-  amount: number;  // negative = investment, positive = withdrawal
+  amount: number;  // negative = money in (investment), positive = money out (withdrawal, final value)
 }
 
 interface MwrOptions {
-  guess?: number;
-  maxIterations?: number;
-  tolerance?: number;
+  maxIterations?: number;  // Default: 100
+  tolerance?: number;      // Default: 1e-10, on the rate relative to 1 + |r|
 }
 
 function mwr(cashFlows: MwrCashFlow[], options?: MwrOptions): number
 ```
-Money-Weighted Return (IRR) via Newton-Raphson. Reflects the impact of cash flow timing. Rate clamped to [-0.99, 10].
+Money-Weighted Return: the annualised internal rate of return, with years of 365.25 days measured from the first flow. Flows on the same instant are merged. Every root is found: the NPV is scanned on a fixed rate grid, and intervals that could hide a pair of roots are split at the roots of the NPV's derivatives (Descartes' rule of signs and Rolle's theorem), then each sign change is solved by safeguarded Newton-Raphson. With several IRRs the one nearest 10% is returned. With none it falls back to the Modified Dietz return over the span, annualised (-1 for a total loss, NaN when nothing was invested). Returns 0 for fewer than 2 flows, or when the flows cancel on every date; for flows all on one date, `received / invested - 1`. A non-finite amount throws `MetricsError`, an invalid date `TypeError`.
+
+### modifiedDietz / simpleDietz
+
+```typescript
+function modifiedDietz(
+  startValue: number,
+  endValue: number,
+  flows: number[],      // + deposit, - withdrawal
+  flowDays: number[],   // day of each flow from the period start, in [0, periodDays]
+  periodDays: number    // > 0
+): number
+function simpleDietz(startValue: number, endValue: number, flows: number[]): number
+```
+Modified Dietz: `(EMV - BMV - sum F) / (BMV + sum w_i F_i)` with `w_i = (periodDays - flowDays_i) / periodDays`, the share of the period each flow was invested. Simple Dietz weights every flow 0.5. NaN when the average capital is not positive. Non-finite values, mismatched lengths, `periodDays <= 0` or a flow day outside `[0, periodDays]` throw `MetricsError`.
+
+```typescript
+modifiedDietz(1000, 1250, [100, -50], [10, 20], 30); // 0.1904...
+simpleDietz(1000, 1250, [100, -50]);                // 0.1951...
+```
+
+### annualize
+
+```typescript
+function annualize(totalReturn: number, days: number, daysPerYear?: number /* 365.25 */): number
+```
+`(1 + R)^(daysPerYear / days) - 1`, computed as `expm1(log1p(R) * daysPerYear / days)`. A total return at or below -1 gives -1. Non-positive `days` or `daysPerYear` throws `MetricsError`.
 
 ---
 
@@ -1556,29 +1604,34 @@ Lightweight matrix utilities. Cholesky includes auto-ridge for numerical stabili
 
 ```typescript
 interface CovarianceResult {
-  matrix: number[][];
-  vols: number[];         // annualized (x sqrt(252))
-  shrinkageIntensity?: number;
+  matrix: number[][];             // per period
+  correlationMatrix: number[][];  // a zero-volatility asset: 0 off-diagonal, 1 on it
+  volatilities: number[];         // annualised, sqrt(cov_ii * 252)
+  shrinkageIntensity: number;     // 0 for EWMA
 }
 
-function sampleCovMatrix(returnMatrix: number[][]): CovarianceResult
-function shrinkCovMatrix(returnMatrix: number[][]): CovarianceResult
-function ewmaCovMatrix(returnMatrix: number[][], halfLife?: number): CovarianceResult
+function sampleCovMatrix(returnSeries: number[][]): number[][]
+function shrinkCovMatrix(
+  returnSeries: number[][],
+  target?: 'diagonal' | 'constant_correlation'  // Default: 'diagonal'
+): CovarianceResult
+function ewmaCovMatrix(returnSeries: number[][], halfLife?: number /* 63 */): CovarianceResult
 ```
-- `sampleCovMatrix` - Standard sample covariance
-- `shrinkCovMatrix` - Ledoit-Wolf optimal shrinkage toward constant correlation
-- `ewmaCovMatrix` - Exponentially weighted with RiskMetrics convention
+`returnSeries[i]` holds asset i's returns, all the same length. A period where any asset is NaN is dropped for every asset (never zero-filled); fewer than 2 complete periods, or series of different lengths, throw `MetricsError`.
+- `sampleCovMatrix` - sample covariance, ddof 1.
+- `shrinkCovMatrix` - Ledoit-Wolf shrinkage `delta F + (1 - delta) S` toward the diagonal of sample variances, or toward the constant-correlation target (sample variances, every correlation set to the average), with `delta = clip((pi - rho) / (gamma T), 0, 1)` from the papers' 1/T moments (Ledoit & Wolf 2003, 2004; the constant-correlation `rho` includes the Appendix B theta terms). The matrix is scaled by T/(T-1), so its diagonal is the ddof-1 variance. A target equal to the sample up to rounding (`gamma <= 1e-20 ||S||^2`, e.g. constant correlation with two assets) gives `delta = 1`. An unknown target throws `MetricsError`.
+- `ewmaCovMatrix` - exponentially weighted, zero mean (RiskMetrics): weights `lambda^(T-1-t)`, `lambda = exp(-ln 2 / halfLife)`. A `halfLife` that is not positive throws `MetricsError`.
 
 ### Allocation Methods
 
 ```typescript
 function equalWeight(n: number): number[]
-function inverseVolatility(returnMatrix: number[][]): number[]
+function inverseVolatility(volatilities: number[]): number[]
 function riskParity(returnMatrix: number[][]): number[]
 function hrp(returnMatrix: number[][]): number[]
 ```
-- `equalWeight` - 1/N allocation
-- `inverseVolatility` - Weight inversely proportional to volatility
+- `equalWeight` - 1/N allocation; empty for `n = 0`, `MetricsError` for `n < 0`
+- `inverseVolatility` - Weight inversely proportional to volatility; an asset with zero, negative, NaN or infinite volatility gets 0; equal weights when no asset has a positive finite one
 - `riskParity` - Iterative fixed-point solve for equal risk contribution
 - `hrp` - Hierarchical Risk Parity using Ward linkage clustering
 
@@ -1638,7 +1691,13 @@ Walk-forward rebalance backtester. No look-ahead bias. Tracks transaction costs,
 ### Optimizer
 
 ```typescript
-type OptimizationObjective = 'max_sharpe' | 'min_variance' | 'max_return' | 'min_cvar';
+type OptimizationObjective =
+  | 'max_return' | 'max_sharpe' | 'min_drawdown' | 'min_volatility' | 'max_calmar'
+  | 'max_smart_sharpe' | 'max_smart_sortino' | 'max_serenity'
+  | 'min_avg_drawdown' | 'min_ulcer' | 'min_drawdown_days';
+
+const OBJECTIVE_LABELS: Record<OptimizationObjective, string>;
+function objectiveScore(objective: OptimizationObjective, portfolioReturns: number[]): number
 
 interface OptimizerConfig {
   returnMatrix: number[][];
@@ -1654,11 +1713,20 @@ interface OptimizeWeightsResult {
   weights: number[];
   objectiveValue: number;
   converged: boolean;
+  iterations: number;
+  nanCount: number;
 }
 
-function optimizeWeights(config: OptimizerConfig): OptimizeWeightsResult
+function optimizeWeights(
+  objectiveFn: (weights: number[]) => number, // lower is better
+  n: number,
+  constraints: { minWeight: number; maxWeight: number },
+  config?: Partial<OptimizerConfig>,
+): OptimizeWeightsResult
 ```
 Nelder-Mead simplex optimizer with softmax weight transform. Zero external dependencies, deterministic PRNG seeding.
+
+`objectiveScore` turns a portfolio's returns into a lower-is-better score, so that `optimizeWeights(w => objectiveScore(obj, portfolioReturnsFor(w)), n, bounds)` optimises any objective. `max_*` objectives negate the metric (`cagr`, `sharpe`, `calmar`, `smartSharpe`, `smartSortino`, `serenityIndex`); `min_drawdown` and `min_avg_drawdown` use the depth of `maxDrawdown` and of `drawdownStats().avgDd`; `min_volatility`, `min_ulcer` and `min_drawdown_days` use `volatility`, `ulcerIndex` and `drawdownStats().longestDdDays` as they are. Metric defaults apply (risk-free 0, 252 periods per year). The score is never NaN: a NaN metric scores `1e12`, and every score is clamped to `[-1e12, 1e12]` (an infinite serenity index, with no drawdown and a positive return, scores `-1e12`). A ratio objective is only as stable as its metric near zero volatility: a constant series whose std is exactly 0 has a Sharpe of 0, but one with float residue (std ~1e-17) has a huge Sharpe and scores near the best, so `max_sharpe`, `max_calmar`, `max_smart_sharpe` and `max_smart_sortino` can favour a near-cash portfolio; set `minWeight` or use a `min_*` objective when cash is an option. `min_drawdown_days` is an integer count, so the optimiser sees plateaus.
 
 ### Plateau Sweep
 
@@ -1729,3 +1797,10 @@ function effectiveHoldings(weights: number[]): number   // 1 / hhi; NaN when hhi
 function turnover(newWeights: number[], oldWeights: number[]): number  // 0.5 * sum(|new - old|)
 ```
 Weights are used as given (not renormalised; shorts count by their square). `turnover` throws `MetricsError` when the vectors differ in length.
+
+### churn
+
+```typescript
+function churn(weights: number[][], assetReturns: number[][]): number[]
+```
+One-way turnover per period between the target weights and the weights the previous period's targets drifted to, cash included. Rows are periods, columns assets; `weights[t]` are the weights held over period `t + 1` and `assetReturns[t]` the returns of period `t`. Period `t` is `0.5 * (sum_i |w_t,i - d_t,i| + |c_t - c^d_t|)` with drifted weights `d_t,i = w_{t-1,i} (1 + r_t,i) / (1 + sum_j w_{t-1,j} r_t,j)` and cash `1 - sum(w)`. Period 0 is 0 (NaN if its weights are missing); a period whose own or previous weights, or returns, are not all finite, or whose portfolio value falls to 0 or below, is NaN. Shapes that differ throw `MetricsError`.

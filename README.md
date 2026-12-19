@@ -36,7 +36,7 @@ All returns are decimal fractions: `0.01` = 1%.
 ## Features
 
 ### Core Metrics
-- **Returns**: `comp`, `cagr`, `avgReturn`, `winRate`, `payoffRatio`, `profitFactor`, `consecutiveWins`, `consecutiveLosses`
+- **Returns**: `comp`, `cagr`, `avgReturn`, `winRate`, `payoffRatio`, `profitFactor`, `consecutiveWins`, `consecutiveLosses`, `leveredReturns`
 - **Risk**: `volatility`, `varMetric`, `cvar`, `historicalVar`, `historicalCvar`, `cornishFisherVar`, `entropicVar`, `maxDrawdown`, `drawdownDetails`, `drawdownStats`, `ulcerIndex`, `downsideDeviation`
 - **Performance**: `sharpe`, `sortino`, `calmar`, `omega`, `greeks`, `informationRatio`, `treynorRatio`, `kellyCriterion`
 - **Trading**: `smartSharpe`, `smartSortino`, `adjustedSortino`, `autocorrPenalty`, `riskOfRuin`, `cpcIndex`, `serenityIndex`, `exposure`
@@ -45,7 +45,7 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Robustness**: `tailProfile` (how much of the edge sits in the extreme days), `fragility`, `fragilityBand`
 - **Out-of-sample**: `iota`, `detectDistribution`, `persistenceRating`, `iotaConfidenceInterval`, `walkForwardWindows`, `purgedKfold`, `oosAggregate`, `walkForwardDecay`
 - **Resampling** (seeded, same draws as the Python port): `optimalBlockLength`, `bootstrapMeanDifference`, `sliceGrowthBootstrap`, `pathPermutationDrawdown`, `realityCheck`, `spaTest`, `romanoWolf`, `monteCarlo`
-- **Correlation**: `correlation`, `covariance`, `downsideCorrelation`, `upsideCorrelation`, `rollingCorrelation`
+- **Correlation**: `correlation`, `covariance`, `downsideCorrelation`, `upsideCorrelation`, `rollingCorrelation`, `drawdownCorrelation`
 - **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`, `linearRegression`, `kde`
 - **Rolling**: `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks`, `rollingCagr`, `rollingWinRate`
 - **Timeseries**: `cumulativeReturns`, `yearlyReturns`, `quarterlyReturns`, `monthlyReturns`, `weeklyReturns`, `histogram`, `periodReturns`, `periodStats`, `trailingReturns`
@@ -53,19 +53,20 @@ All returns are decimal fractions: `0.01` = 1%.
 
 ### Portfolio Optimization
 - **Allocation**: Equal weight, inverse volatility, risk parity, Hierarchical Risk Parity (HRP)
-- **Covariance**: Sample, Ledoit-Wolf shrinkage, EWMA
-- **Optimizer**: Nelder-Mead simplex with softmax weight transform
+- **Covariance**: Sample, Ledoit-Wolf shrinkage (diagonal or constant-correlation target), EWMA
+- **Optimizer**: Nelder-Mead simplex with softmax weight transform; `objectiveScore` for 11 objectives (return, Sharpe, drawdown, volatility, Calmar, smart Sharpe/Sortino, serenity, average drawdown, ulcer, drawdown days)
 - **Rebalance Pipeline**: 3-step allocate/constrain/drift-gate pipeline
 - **Backtest**: Walk-forward rebalance backtester with transaction costs
 - **Plateau Sweep**: Parameter grid search for robustness scoring
 - **Trust Haircut**: Live vs backtest deviation scoring
 - **Correlation Reducer**: Pairwise correlation penalties
 - **Current-holdings risk**: `holdingsReturns` (historical simulation of today's weights), `marginalContributionToRisk` (Euler risk decomposition)
-- **Concentration**: `hhi`, `effectiveHoldings`, `turnover`
+- **Concentration**: `hhi`, `effectiveHoldings`, `turnover`, `churn` (turnover against drifted weights)
 
 ### Transfer-Adjusted Returns
-- **TWR**: Time-Weighted Return (geometric linking across periods)
-- **MWR**: Money-Weighted Return (IRR via Newton-Raphson)
+- **TWR**: Time-Weighted Return (geometric linking across periods, gaps bridged)
+- **MWR**: Money-Weighted Return (IRR; every root found, nearest 10% chosen)
+- **Dietz**: `modifiedDietz`, `simpleDietz`, and `annualize`
 
 ## Examples
 
@@ -176,9 +177,9 @@ import { twr, mwr } from 'nanuquant-ts';
 
 // Time-Weighted Return
 const entries = [
-  { date: new Date('2024-01-01'), portfolioValue: 10000 },
-  { date: new Date('2024-02-01'), portfolioValue: 10500, transfer: 1000 },
-  { date: new Date('2024-03-01'), portfolioValue: 12000 },
+  { value: 10000 },
+  { value: 11500, transferAmount: 1000 },  // 1000 deposited in this period
+  { value: 12000 },
 ];
 twr(entries); // TWR excluding impact of cash flows
 

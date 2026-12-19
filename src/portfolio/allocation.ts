@@ -3,14 +3,16 @@
  * All return weight arrays summing to 1.0.
  */
 
+import { MetricsError } from '../exceptions';
 import { sampleCovMatrix } from './covariance';
 import { matCreate } from './matrix';
 import { mean } from '../core/utils';
 import { correlation } from '../core/correlation';
 
-/** Equal weight: w_i = 1/N */
+/** Equal weight: w_i = 1/N (empty for N = 0). Throws MetricsError for N < 0. */
 export function equalWeight(n: number): number[] {
-  return new Array(n).fill(1 / n);
+  if (n < 0) throw new MetricsError(`n must be >= 0, got ${n}`);
+  return new Array<number>(n).fill(1 / n);
 }
 
 /** Inverse volatility: w_i = (1/σ_i) / Σ(1/σ_j) */

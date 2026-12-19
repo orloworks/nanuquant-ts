@@ -29,6 +29,7 @@ export {
   hhi,
   effectiveHoldings,
   turnover,
+  churn,
 } from "./holdings";
 
 // Trust haircut (standalone analysis — not used by pipeline)
@@ -84,4 +85,4 @@ export type {
   OptimizerConfig,
   OptimizeWeightsResult,
 } from "./optimizer";
-export { OBJECTIVE_LABELS, optimizeWeights } from "./optimizer";
+export { OBJECTIVE_LABELS, optimizeWeights, objectiveScore } from "./optimizer";

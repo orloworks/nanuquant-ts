@@ -168,3 +168,59 @@ export function turnover(newWeights: number[], oldWeights: number[]): number {
   for (let i = 0; i < newWeights.length; i++) s += Math.abs(newWeights[i] - oldWeights[i]);
   return 0.5 * s;
 }
+
+/**
+ * Per-period one-way turnover of a rebalanced portfolio, after price drift, cash
+ * included: `0.5 * (sum_i |w_t,i - d_t,i| + |c_t - c^d_t|)` with drifted weights
+ * `d_t = w_{t-1} (1 + r_t) / (1 + w_{t-1} . r_t)`, `c_t = 1 - sum_i w_t,i` and
+ * `c^d_t = 1 - sum_i d_t,i`. A period that only lets the weights drift trades nothing.
+ *
+ * Weight not in an asset (`1 - sum(w)`, negative when levered) is cash at a zero
+ * return, so going from 0% to 50% invested churns 0.5 and from 2x to 1x leverage 1.0.
+ * Turnover from flows into or out of the account is not counted.
+ *
+ * @param weights - Target weights held at the end of each period: `weights[t][i]`,
+ *   rows are periods, columns assets.
+ * @param assetReturns - `assetReturns[t][i]`, the return of asset `i` between the
+ *   rebalances at `t - 1` and `t`; same shape.
+ * @returns Churn per period as a fraction of the book; the first period is 0. NaN for
+ *   a period with a non-finite weight (in it or the period before) or return, or a
+ *   portfolio value `1 + w_{t-1} . r_t` that is not positive.
+ * @throws MetricsError if the shapes differ or a row has the wrong length.
+ *
+ * @example
+ * ```ts
+ * churn([[0.5, 0.5], [0.5, 0.5]], [[0, 0], [0.1, -0.1]]); // [0, 0.05]
+ * ```
+ */
+export function churn(weights: number[][], assetReturns: number[][]): number[] {
+  const n = weights.length ? weights[0].length : 0;
+  if (
+    weights.length !== assetReturns.length ||
+    weights.some((w, t) => w.length !== n || assetReturns[t].length !== n)
+  ) {
+    throw new MetricsError('weights and assetReturns must have the same (periods x assets) shape');
+  }
+  const finite = (row: number[]): boolean => row.every(Number.isFinite);
+  const out = weights.map(() => NaN);
+  if (out.length) out[0] = finite(weights[0]) ? 0 : NaN;
+  for (let t = 1; t < weights.length; t++) {
+    const [prev, w, r] = [weights[t - 1], weights[t], assetReturns[t]];
+    if (!(finite(w) && finite(prev) && finite(r))) continue;
+    let growth = 0;
+    for (let i = 0; i < n; i++) growth += prev[i] * r[i];
+    const value = 1 + growth;
+    if (!(value > 0)) continue;
+    let traded = 0;
+    let wSum = 0;
+    let dSum = 0;
+    for (let i = 0; i < n; i++) {
+      const drifted = (prev[i] * (1 + r[i])) / value;
+      traded += Math.abs(w[i] - drifted);
+      wSum += w[i];
+      dSum += drifted;
+    }
+    out[t] = 0.5 * (traded + Math.abs(1 - wSum - (1 - dSum)));
+  }
+  return out;
+}

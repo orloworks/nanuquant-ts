@@ -1,10 +1,14 @@
 /**
  * Covariance matrix estimation for portfolio optimization.
  * Includes sample covariance, Ledoit-Wolf shrinkage, and EWMA.
+ *
+ * Inputs are asset-major: returnSeries[i] holds asset i's T returns. A period where
+ * any asset is NaN is dropped for every asset (never zero-filled).
  */
 
+import { MetricsError } from '../exceptions';
 import { mean } from '../core/utils';
-import { matCreate, matAdd, matScale, matDiag, matGetDiag } from './matrix';
+import { matCreate, matGetDiag } from './matrix';
 
 export interface CovarianceResult {
   matrix: number[][];
@@ -13,157 +17,157 @@ export interface CovarianceResult {
   shrinkageIntensity: number;
 }
 
-/**
- * Sample covariance matrix from multiple return series.
- * @param returnSeries - returnSeries[i] = array of T returns for asset i.
- */
-export function sampleCovMatrix(returnSeries: number[][]): number[][] {
-  const n = returnSeries.length;
-  const T = returnSeries[0].length;
-  const means = returnSeries.map(s => mean(s));
-  const cov = matCreate(n, n);
+/** Keep only periods where every asset is present; needs at least 2 such periods. */
+function completeCases(returnSeries: number[][]): number[][] {
+  const T = returnSeries.length ? returnSeries[0].length : 0;
+  if (returnSeries.some((s) => s.length !== T)) {
+    throw new MetricsError('Every return series must have the same length');
+  }
+  const keep: number[] = [];
+  for (let t = 0; t < T; t++) {
+    if (returnSeries.every((s) => !Number.isNaN(s[t]))) keep.push(t);
+  }
+  const rows = returnSeries.length ? keep.length : 0;
+  if (rows < 2) {
+    throw new MetricsError(`Need at least 2 rows with every asset present, got ${rows} (of ${T})`);
+  }
+  return keep.length === T ? returnSeries : returnSeries.map((s) => keep.map((t) => s[t]));
+}
 
+/** Demeaned series and their cross-products divided by `divisor`. */
+function demeanedCov(series: number[][], divisor: number): { x: number[][]; s: number[][] } {
+  const n = series.length;
+  const T = series[0].length;
+  const x = series.map((r) => {
+    const m = mean(r);
+    return r.map((v) => v - m);
+  });
+  const s = matCreate(n, n);
   for (let i = 0; i < n; i++) {
     for (let j = i; j < n; j++) {
-      let s = 0;
-      for (let t = 0; t < T; t++) {
-        s += (returnSeries[i][t] - means[i]) * (returnSeries[j][t] - means[j]);
-      }
-      const v = s / (T - 1);
-      cov[i][j] = v;
-      cov[j][i] = v;
+      let acc = 0;
+      for (let t = 0; t < T; t++) acc += x[i][t] * x[j][t];
+      s[i][j] = s[j][i] = acc / divisor;
     }
   }
-  return cov;
+  return { x, s };
 }
 
 /**
- * Convert covariance matrix to correlation matrix + volatilities.
+ * Sample covariance matrix (ddof = 1).
+ * @param returnSeries - returnSeries[i] = array of T returns for asset i.
+ * @throws MetricsError if fewer than two periods have every asset present.
  */
-function covToCorr(cov: number[][]): { correlationMatrix: number[][]; volatilities: number[] } {
-  const n = cov.length;
-  const vols = matGetDiag(cov).map(v => Math.sqrt(Math.max(v, 0)));
-  const corr = matCreate(n, n);
+export function sampleCovMatrix(returnSeries: number[][]): number[][] {
+  const series = completeCases(returnSeries);
+  return demeanedCov(series, series[0].length - 1).s;
+}
 
+/** Correlations (zero-vol asset: 0 off-diagonal, 1 on it) and annualised vols. */
+function result(cov: number[][], shrinkage: number): CovarianceResult {
+  const n = cov.length;
+  const vols = matGetDiag(cov).map((v) => Math.sqrt(Math.max(v, 0)));
+  const corr = matCreate(n, n);
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {
-      if (vols[i] === 0 || vols[j] === 0) {
-        corr[i][j] = i === j ? 1 : 0;
-      } else {
-        corr[i][j] = cov[i][j] / (vols[i] * vols[j]);
-      }
+      const outer = vols[i] * vols[j];
+      corr[i][j] = outer === 0 ? (i === j ? 1 : 0) : cov[i][j] / outer;
     }
   }
-  return { correlationMatrix: corr, volatilities: vols };
+  return {
+    matrix: cov,
+    correlationMatrix: corr,
+    volatilities: vols.map((v) => v * Math.sqrt(252)),
+    shrinkageIntensity: shrinkage,
+  };
 }
 
 /**
- * Ledoit-Wolf shrinkage toward diagonal target.
- * Implements Ledoit & Wolf (2004) optimal shrinkage intensity.
+ * Ledoit-Wolf shrinkage of the sample covariance toward a structured target.
+ *
+ * `Σ = δF + (1−δ)S`, `δ = clip((π − ρ) / (γT), 0, 1)` (Ledoit & Wolf 2003, 2004),
+ * with the papers' 1/T moments throughout. For the constant-correlation target ρ
+ * includes the θ terms of Ledoit & Wolf (2004, Appendix B). The returned matrix is
+ * scaled by T/(T−1), so its diagonal equals the ddof-1 variances; δ and the
+ * correlations are unchanged by that scaling. When the target equals the sample up
+ * to rounding (γ ≤ 1e-20·‖S‖²), δ = 1.
+ *
+ * @param returnSeries - returnSeries[i] = array of T returns for asset i.
+ * @param target - 'diagonal' (sample variances) or 'constant_correlation'
+ *   (sample variances, every correlation set to the average sample correlation).
+ * @throws MetricsError if fewer than two periods have every asset present, or the
+ *   target is unknown.
  */
 export function shrinkCovMatrix(
   returnSeries: number[][],
   target: 'diagonal' | 'constant_correlation' = 'diagonal'
 ): CovarianceResult {
-  const n = returnSeries.length;
-  const T = returnSeries[0].length;
-  const S = sampleCovMatrix(returnSeries);
-  const means = returnSeries.map(s => mean(s));
+  if (target !== 'diagonal' && target !== 'constant_correlation') {
+    throw new MetricsError(`target must be 'diagonal' or 'constant_correlation', got '${String(target)}'`);
+  }
+  const series = completeCases(returnSeries);
+  const n = series.length;
+  const T = series[0].length;
+  const { x, s } = demeanedCov(series, T); // the paper's 1/T moments
+  const variance = matGetDiag(s);
+  const vols = variance.map((v) => Math.sqrt(Math.max(v, 0)));
 
-  // Demeaned returns: X[i][t] = r_it - mean_i
-  const X = returnSeries.map((s, i) => s.map(r => r - means[i]));
+  // pi_ij = mean_t (x_ti x_tj)^2 - s_ij^2 = mean_t (x_ti x_tj - s_ij)^2
+  let pi = 0;
+  let rho = 0;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      let acc = 0;
+      for (let t = 0; t < T; t++) acc += x[i][t] * x[i][t] * x[j][t] * x[j][t];
+      const pij = acc / T - s[i][j] * s[i][j];
+      pi += pij;
+      if (i === j) rho += pij;
+    }
+  }
 
-  // Build shrinkage target F
-  let F: number[][];
+  const f = matCreate(n, n);
   if (target === 'diagonal') {
-    F = matDiag(matGetDiag(S));
+    for (let i = 0; i < n; i++) f[i][i] = variance[i];
   } else {
-    // Constant correlation: average off-diagonal correlation
-    const vols = matGetDiag(S).map(v => Math.sqrt(Math.max(v, 0)));
     let rhoSum = 0;
-    let rhoCount = 0;
+    let count = 0;
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         if (vols[i] > 0 && vols[j] > 0) {
-          rhoSum += S[i][j] / (vols[i] * vols[j]);
-          rhoCount++;
+          rhoSum += s[i][j] / (vols[i] * vols[j]);
+          count++;
         }
       }
     }
-    const avgRho = rhoCount > 0 ? rhoSum / rhoCount : 0;
-    F = matCreate(n, n);
+    const rbar = count > 0 ? rhoSum / count : 0;
+    // theta_ii,ij = mean_t x_ti^3 x_tj - s_ii s_ij, weighted by sqrt(s_jj / s_ii);
+    // summed over ordered pairs, the paper's two symmetric halves are one term each.
+    let thetaSum = 0;
     for (let i = 0; i < n; i++) {
       for (let j = 0; j < n; j++) {
-        if (i === j) {
-          F[i][j] = S[i][i];
-        } else {
-          F[i][j] = avgRho * vols[i] * vols[j];
-        }
+        f[i][j] = i === j ? variance[i] : rbar * vols[i] * vols[j];
+        if (i === j || !(vols[i] > 0)) continue;
+        let acc = 0;
+        for (let t = 0; t < T; t++) acc += x[i][t] * x[i][t] * x[i][t] * x[j][t];
+        thetaSum += (vols[j] / vols[i]) * (acc / T - variance[i] * s[i][j]);
       }
     }
+    rho += rbar * thetaSum;
   }
 
-  // Compute optimal shrinkage intensity δ
-  // π̂: sum of asymptotic variances of √T × s_ij
-  let piHat = 0;
+  let gamma = 0;
+  let sNorm = 0;
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {
-      let s = 0;
-      for (let t = 0; t < T; t++) {
-        s += (X[i][t] * X[j][t] - S[i][j]) ** 2;
-      }
-      piHat += s / T;
+      gamma += (f[i][j] - s[i][j]) ** 2;
+      sNorm += s[i][j] * s[i][j];
     }
   }
-
-  // ρ̂: sum of asymptotic covariances of target with sample
-  let rhoHat = 0;
-  if (target === 'diagonal') {
-    // Only diagonal terms contribute
-    for (let i = 0; i < n; i++) {
-      let s = 0;
-      for (let t = 0; t < T; t++) {
-        s += (X[i][t] * X[i][t] - S[i][i]) ** 2;
-      }
-      rhoHat += s / T;
-    }
-  } else {
-    // For constant correlation target, more complex — use diagonal approximation
-    for (let i = 0; i < n; i++) {
-      let s = 0;
-      for (let t = 0; t < T; t++) {
-        s += (X[i][t] * X[i][t] - S[i][i]) ** 2;
-      }
-      rhoHat += s / T;
-    }
-  }
-
-  // γ̂: squared Frobenius distance between sample and target
-  let gammaHat = 0;
-  for (let i = 0; i < n; i++) {
-    for (let j = 0; j < n; j++) {
-      gammaHat += (F[i][j] - S[i][j]) ** 2;
-    }
-  }
-
-  // Optimal δ = min(1, max(0, (π̂ - ρ̂) / (γ̂ × T)))
-  const delta = gammaHat === 0
-    ? 1
-    : Math.min(1, Math.max(0, (piHat - rhoHat) / (gammaHat * T)));
-
-  // Σ_shrunk = δ × F + (1-δ) × S
-  const shrunk = matAdd(matScale(F, delta), matScale(S, 1 - delta));
-  const { correlationMatrix, volatilities } = covToCorr(shrunk);
-
-  // Annualize volatilities (252 trading days)
-  const annualizedVols = volatilities.map(v => v * Math.sqrt(252));
-
-  return {
-    matrix: shrunk,
-    correlationMatrix,
-    volatilities: annualizedVols,
-    shrinkageIntensity: delta,
-  };
+  const degenerate = gamma <= 1e-20 * sNorm; // target is S up to rounding
+  const delta = degenerate ? 1 : Math.min(1, Math.max(0, (pi - rho) / (gamma * T)));
+  const scale = T / (T - 1);
+  const shrunk = f.map((row, i) => row.map((fij, j) => (delta * fij + (1 - delta) * s[i][j]) * scale));
+  return result(shrunk, delta);
 }
 
 /**
@@ -172,14 +176,18 @@ export function shrinkCovMatrix(
  * because the mean is noise on daily data and using a global mean contaminates
  * the exponential weighting (mean estimated equally over all days, but EWMA
  * weights recent days more heavily).
- * @param halfLife - Half-life in periods for exponential weighting.
+ * @param halfLife - Half-life in periods for exponential weighting (> 0).
+ * @throws MetricsError if halfLife is not positive or fewer than two periods have
+ *   every asset present.
  */
 export function ewmaCovMatrix(
   returnSeries: number[][],
   halfLife: number = 63
 ): CovarianceResult {
-  const n = returnSeries.length;
-  const T = returnSeries[0].length;
+  if (!(halfLife > 0)) throw new MetricsError(`halfLife must be positive, got ${halfLife}`);
+  const series = completeCases(returnSeries);
+  const n = series.length;
+  const T = series[0].length;
   const lambda = Math.exp(-Math.LN2 / halfLife);
 
   const cov = matCreate(n, n);
@@ -191,27 +199,18 @@ export function ewmaCovMatrix(
     weightSum += w;
     for (let i = 0; i < n; i++) {
       for (let j = i; j < n; j++) {
-        const v = w * returnSeries[i][t] * returnSeries[j][t];
+        const v = w * series[i][t] * series[j][t];
         cov[i][j] += v;
         if (i !== j) cov[j][i] += v;
       }
     }
   }
 
-  // Normalize
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {
       cov[i][j] /= weightSum;
     }
   }
 
-  const { correlationMatrix, volatilities } = covToCorr(cov);
-  const annualizedVols = volatilities.map(v => v * Math.sqrt(252));
-
-  return {
-    matrix: cov,
-    correlationMatrix,
-    volatilities: annualizedVols,
-    shrinkageIntensity: 0,
-  };
+  return result(cov, 0);
 }
