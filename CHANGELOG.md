@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.0.0 - 2026-12-19
+
+Breaking: removes an argument and config fields that nothing read. Code that did not pass them is unaffected; TypeScript code that passed them now fails to compile, and plain JavaScript callers have them ignored as before.
+
+### Removed
+- `MetricsConfig` fields `frequency`, `varConfidence` and `rollingWindow` (deprecated in 2.11.0), from the class and from `MetricsConfigOptions`. No function read them: pass the value to the function (`varMetric(returns, { confidence })`, a rolling function's `window`). `FrequencyType`, `VAR_SIGMA_MAP` and `ROLLING_WINDOW_DAYS` stay.
+- The ignored third argument, `backtestReturns`, of `runRebalanceBacktest` and `runPlateauSweep`. Migration: drop it. `runRebalanceBacktest(config, strategyReturns, backtestReturns)` becomes `runRebalanceBacktest(config, strategyReturns)`; the same for `runPlateauSweep(sweep, strategyReturns)`.
+
+### Added
+- Exported: `alignPair` (the paired-row alignment the paired metrics use), `outliersIqr` and `removeOutliersIqr` (the values outside, and inside, the Tukey fences `Q1 - 1.5 IQR`, `Q3 + 1.5 IQR`) and the `MetricsConfigOptions` type.
+
+### Fixed
+- README and API.md portfolio docs now show the real signatures and types: `riskParity`, `hrp`, `computeRebalanceWeights`, `PipelineConfig`/`PipelineData`/`PipelineResult`, `RebalanceBacktestConfig`/`Result`, `OptimizerConfig`, `PlateauSweepConfig`/`PlateauAnalysis`/`GridPoint`, `computeTrustMultiplier` and `computeCorrelationMultipliers`.
+
 ## 2.11.0 - 2026-12-18
 
 Matches Python nanuquant 0.15.0: the same windows, draws and PIT values.

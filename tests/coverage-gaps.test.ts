@@ -207,9 +207,6 @@ describe("config", () => {
     const config = getConfig();
     expect(config.riskFreeRate).toBe(0);
     expect(config.periodsPerYear).toBe(252);
-    expect(config.frequency).toBe("D");
-    expect(config.varConfidence).toBe(0.95);
-    expect(config.rollingWindow).toBe(252);
     expect(config.mar).toBe(0);
     expect(config.ddof).toBe(1);
   });
@@ -235,17 +232,11 @@ describe("config", () => {
     const config = new MetricsConfig({
       riskFreeRate: 0.03,
       periodsPerYear: 12,
-      frequency: "M",
-      varConfidence: 0.99,
-      rollingWindow: 60,
       mar: 0.01,
       ddof: 0,
     });
     expect(config.riskFreeRate).toBe(0.03);
     expect(config.periodsPerYear).toBe(12);
-    expect(config.frequency).toBe("M");
-    expect(config.varConfidence).toBe(0.99);
-    expect(config.rollingWindow).toBe(60);
     expect(config.mar).toBe(0.01);
     expect(config.ddof).toBe(0);
   });

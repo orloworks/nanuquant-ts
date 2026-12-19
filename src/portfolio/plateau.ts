@@ -105,7 +105,6 @@ export function generateGrid(
 export function runPlateauSweep(
   sweep: PlateauSweepConfig,
   strategyReturns: number[][],
-  backtestReturns: number[][],
 ): PlateauAnalysis {
   const configs = generateGrid(sweep);
   const grid: GridPoint[] = [];
@@ -115,7 +114,6 @@ export function runPlateauSweep(
       const result = runRebalanceBacktest(
         config,
         strategyReturns,
-        backtestReturns,
       );
       grid.push({
         params: {

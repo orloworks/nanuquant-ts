@@ -167,12 +167,10 @@ function computeCurveMetrics(returns: number[], T: number): CurveMetrics {
  * Run walk-forward rebalance backtest.
  * @param config - Pipeline config + backtest params.
  * @param strategyReturns - strategyReturns[i][t] = daily return for strategy i on day t.
- * @param backtestReturns - backtestReturns[i][t] = backtest return for strategy i on day t (unused in simplified pipeline, kept for API compat).
  */
 export function runRebalanceBacktest(
   config: RebalanceBacktestConfig,
   strategyReturns: number[][],
-  _backtestReturns: number[][],
 ): RebalanceBacktestResult {
   const n = strategyReturns.length;
   const T = strategyReturns[0].length;
