@@ -15,18 +15,24 @@ describe("optimizer", () => {
   // -----------------------------------------------------------------------
 
   describe("OptimizationObjective", () => {
-    it("OBJECTIVE_LABELS has exactly 5 values", () => {
+    it("OBJECTIVE_LABELS has exactly 11 values", () => {
       const keys = Object.keys(OBJECTIVE_LABELS);
-      expect(keys).toHaveLength(5);
+      expect(keys).toHaveLength(11);
     });
 
-    it("covers all 5 objective types", () => {
+    it("covers all 11 objective types", () => {
       const expected: OptimizationObjective[] = [
         "max_return",
         "max_sharpe",
         "min_drawdown",
         "min_volatility",
         "max_calmar",
+        "max_smart_sharpe",
+        "max_smart_sortino",
+        "max_serenity",
+        "min_avg_drawdown",
+        "min_ulcer",
+        "min_drawdown_days",
       ];
       for (const key of expected) {
         expect(OBJECTIVE_LABELS[key]).toBeDefined();

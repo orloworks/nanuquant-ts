@@ -6,6 +6,8 @@
  * linking of sub-period returns.
  */
 
+import { MetricsError } from '../exceptions';
+
 /**
  * Input entry for TWR calculation.
  */
@@ -17,85 +19,57 @@ export interface TwrEntry {
 }
 
 /**
- * Time-Weighted Return (TWR) using geometric linking.
+ * Time-Weighted Return (TWR): geometric linking of flow-adjusted sub-period returns,
+ * `prod_t (V_t - F_t) / V_{t-1} - 1`. Each period's growth is measured on the value
+ * before that period's flow, so deposits and withdrawals do not count as performance.
  *
- * TWR = [(1 + R1) * (1 + R2) * ... * (1 + Rn)] - 1
- *
- * Where each Ri is the sub-period return adjusted for transfers:
- *   Ri = (EndValue - TransferOnDay) / StartValue
- *
- * This approach neutralizes the impact of cash flows (deposits/withdrawals)
- * on the measured performance, showing pure investment return.
+ * A missing value (NaN or infinite) is linked across: the period runs from the last
+ * valid value to the next one, and the flows of the missing days count in that
+ * period. Flows after the last valid value are ignored. A value of 0 after a loss (a
+ * growth factor of 0) makes the result -1; periods that start from 0 have no capital
+ * at risk and are skipped.
  *
  * @param entries - Array of { value: number, transferAmount?: number }
  *   - value: end-of-day portfolio value (AFTER any transfer on that day)
- *   - transferAmount: cash flow on this day (positive=deposit, negative=withdrawal)
- * @returns TWR as decimal (e.g., 0.15 for 15%), or 0 for insufficient data
+ *   - transferAmount: cash flow on this day (positive=deposit, negative=withdrawal);
+ *     undefined or NaN counts as 0
+ * @returns TWR as decimal (e.g., 0.15 for 15%), not annualised. 0 for fewer than two
+ *   entries or a first value that is not a positive finite number. NaN when a growth
+ *   factor or a value is negative: the flows do not fit the values.
+ * @throws MetricsError if a transferAmount is infinite.
  *
  * @example
  * ```ts
- * // Simple case: no transfers
- * twr([{ value: 100 }, { value: 110 }, { value: 115 }]);
- * // Returns 0.15 (15% return)
- *
- * // With deposit on day 2
- * twr([
- *   { value: 100 },
- *   { value: 210, transferAmount: 100 },  // Deposited 100
- *   { value: 231 }
- * ]);
- * // Returns 0.10 (10% pure investment return, ignoring deposit)
+ * twr([{ value: 100 }, { value: 110 }, { value: 115 }]); // 0.15
+ * // Deposit of 100 on day 2: 10% pure investment return
+ * twr([{ value: 100 }, { value: 210, transferAmount: 100 }, { value: 231 }]); // 0.10
+ * // Missing middle value: linked across
+ * twr([{ value: 100 }, { value: NaN }, { value: 110 }]); // 0.10
  * ```
  */
 export function twr(entries: TwrEntry[]): number {
-  // Need at least 2 entries to compute a return
-  if (entries.length < 2) {
-    return 0;
+  const flows = entries.map((e) => e.transferAmount ?? 0);
+  if (flows.some((f) => f === Infinity || f === -Infinity)) {
+    throw new MetricsError('transfers must be finite or missing');
   }
+  if (entries.length < 2) return 0;
+  let prev = entries[0].value;
+  if (!(Number.isFinite(prev) && prev > 0)) return 0;
 
-  // Validate first entry has positive value
-  const firstValue = entries[0].value;
-  if (!isFinite(firstValue) || firstValue <= 0) {
-    return 0;
-  }
-
-  // Initialize compounded return (multiplicative)
-  let compoundedReturn = 1;
-
-  // Iterate through consecutive pairs
+  let growth = 1;
+  let pending = 0;
   for (let i = 1; i < entries.length; i++) {
-    const prev = entries[i - 1];
-    const curr = entries[i];
-
-    // Skip if previous value is non-positive (can't compute return)
-    if (!isFinite(prev.value) || prev.value <= 0) {
-      continue;
+    if (!Number.isNaN(flows[i])) pending += flows[i];
+    const curr = entries[i].value;
+    if (!Number.isFinite(curr)) continue; // missing: link the last valid value to the next one
+    if (curr < 0) return NaN;
+    if (prev > 0) {
+      const factor = (curr - pending) / prev;
+      if (factor < 0) return NaN;
+      growth *= factor;
     }
-
-    // Current value
-    const currValue = curr.value;
-    if (!isFinite(currValue)) {
-      continue;
-    }
-
-    // Adjust end value by subtracting transfer amount
-    // If transfer = 100 (deposit), adjusted = currValue - 100
-    // This gives us the value attributable to investment, not new money
-    const transferAmount = curr.transferAmount ?? 0;
-    const adjustedEndValue = currValue - transferAmount;
-
-    // Skip if adjusted value is invalid
-    if (!isFinite(adjustedEndValue)) {
-      continue;
-    }
-
-    // Period return: growth factor from previous to adjusted current
-    const periodReturn = adjustedEndValue / prev.value;
-
-    // Multiply into compounded return
-    compoundedReturn *= periodReturn;
+    prev = curr;
+    pending = 0;
   }
-
-  // Convert multiplicative return to additive (subtract 1)
-  return compoundedReturn - 1;
+  return growth - 1;
 }

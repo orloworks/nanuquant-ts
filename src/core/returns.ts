@@ -459,3 +459,59 @@ export function consecutiveLosses(
 
   return maxConsecutive;
 }
+
+/**
+ * Returns of holding the strategy at `leverage` times, net of financing:
+ * `r_L = L * r - (L - 1) * f`, `f` the per-period financing rate. Above 1x the
+ * borrowed `L - 1` costs `f`; below 1x the uninvested `1 - L` is cash and earns `f`.
+ * Rebalanced to `L` every period.
+ *
+ * @param returns - Period returns of the unlevered strategy; NaN stays NaN.
+ * @param leverage - Exposure as a multiple of equity, `>= 0`: a constant, or a series
+ *   the same length as `returns` (a NaN gives a NaN result).
+ * @param financingRate - An annual rate, de-annualised by `periodsPerYear`; or a cash
+ *   proxy's per-period returns, missing days forward-filled, as `riskFree` in
+ *   {@link excessReturns}. Default 0.
+ * @param periodsPerYear - Periods per year for a scalar rate. Default: global config (252).
+ * @returns Levered returns, same length. Ruin: the first period at -100% or worse
+ *   returns exactly -1 and every later non-NaN period 0, so wealth stays at 0 (equity
+ *   cannot go negative; the loss beyond it is the lender's).
+ * @throws MetricsError if a leverage is negative or infinite (or a scalar NaN), or a
+ *   leverage or financing series differs in length from `returns`.
+ *
+ * @example
+ * ```ts
+ * leveredReturns([0.01, -0.02], 2, 0.0252, 252); // [0.0199, -0.0401]
+ * leveredReturns([0.1, -0.6, 0.3], 2);           // [0.2, -1, 0] (ruined in period 2)
+ * ```
+ */
+export function leveredReturns(
+  returns: number[],
+  leverage: number | number[],
+  financingRate: RiskFree = 0,
+  periodsPerYear?: number
+): number[] {
+  const r = validateReturns(returns, { allowEmpty: true, dropNaN: false });
+  let lev: (i: number) => number;
+  if (Array.isArray(leverage)) {
+    if (leverage.length !== r.length) {
+      throw new MetricsError(`Leverage series length (${leverage.length}) != returns length (${r.length})`);
+    }
+    const l = validateReturns(leverage, { allowEmpty: true, dropNaN: false });
+    if (l.some((v) => v < 0 || v === Infinity)) throw new MetricsError('leverage must be finite and >= 0');
+    lev = (i) => l[i];
+  } else {
+    if (!(Number.isFinite(leverage) && leverage >= 0)) throw new MetricsError('leverage must be finite and >= 0');
+    lev = () => leverage;
+  }
+
+  // The per-period rate: 0 - f, negated, reuses excessReturns' rate handling exactly.
+  const rate = excessReturns(new Array<number>(r.length).fill(0), financingRate, { periodsPerYear });
+  const out = r.map((ri, i) => lev(i) * ri - (lev(i) - 1) * -rate[i]);
+  const k = out.findIndex((v) => v <= -1);
+  if (k >= 0) {
+    out[k] = -1;
+    for (let i = k + 1; i < out.length; i++) if (!Number.isNaN(out[i])) out[i] = 0;
+  }
+  return out;
+}

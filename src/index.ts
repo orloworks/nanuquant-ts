@@ -67,6 +67,7 @@ export type { RiskFree } from "./core/returns";
 
 export {
   excessReturns,
+  leveredReturns,
   comp,
   cagr,
   avgReturn,
@@ -171,6 +172,7 @@ export {
   downsideCorrelation,
   upsideCorrelation,
   rollingCorrelation,
+  drawdownCorrelation,
 } from "./core/correlation";
 
 // Distribution metrics
@@ -286,6 +288,7 @@ export {
   hhi,
   effectiveHoldings,
   turnover,
+  churn,
   // Trust haircut (standalone analysis)
   TRUST_BAND_PRESETS,
   interpolateBands,
@@ -304,6 +307,7 @@ export {
   // Optimizer
   OBJECTIVE_LABELS,
   optimizeWeights,
+  objectiveScore,
 } from "./portfolio";
 
 export type {
@@ -336,6 +340,7 @@ export type { TwrEntry } from "./returns/twr";
 export type { MwrCashFlow, MwrOptions } from "./returns/mwr";
 export { twr } from "./returns/twr";
 export { mwr } from "./returns/mwr";
+export { modifiedDietz, simpleDietz, annualize } from "./returns/dietz";
 
 // Technical indicators on price series
 export {

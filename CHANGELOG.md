@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.8.0
+
+All of these match Python nanuquant 0.12.1 (rtol 1e-8; on SPY, QQQ, BIL and SGOV daily returns the largest difference is 1.3e-14).
+
+### Added
+- `modifiedDietz(startValue, endValue, flows, flowDays, periodDays)` and `simpleDietz(startValue, endValue, flows)`: Dietz returns, NaN when the average capital is not positive. `annualize(totalReturn, days, daysPerYear = 365.25)`.
+- `leveredReturns(returns, leverage, financingRate = 0, periodsPerYear?)`: `L r - (L - 1) f`, with leverage a number or a series and the financing rate taken like `riskFreeRate` (annual number or per-period cash proxy series). Ruin reads -1, then 0.
+- `churn(weights, assetReturns)`: one-way turnover per period against the weights the previous targets drifted to, cash leg included.
+- `drawdownCorrelation(a, b)`: correlation of the two drawdown series.
+- Six optimizer objectives, `max_smart_sharpe`, `max_smart_sortino`, `max_serenity`, `min_avg_drawdown`, `min_ulcer` and `min_drawdown_days`, with labels in `OBJECTIVE_LABELS`, and `objectiveScore(objective, portfolioReturns)`: a lower-is-better score for any of the 11 objectives, never NaN (a NaN metric scores 1e12, every score is clamped to ±1e12).
+
+### Changed
+- `twr`: a missing (NaN or infinite) value is bridged: the sub-period runs from the last valid value to the next, and the transfers in between count against it (before, both periods next to the gap were skipped, dropping their growth). A NaN transfer counts as none; an infinite transfer throws `MetricsError`. A negative value or a negative growth factor gives NaN, and a wiped-out account gives -1 (before, a period starting at zero or below was skipped).
+- `mwr`: finds every IRR (rate-grid scan, with root separation by Descartes' rule of signs and Rolle's theorem, then safeguarded Newton) and returns the one nearest 10%; with none it falls back to the annualised Modified Dietz return instead of the last Newton iterate or NaN. The rate is no longer clamped to [-0.99, 10]: a 99% loss over 365 days is now `0.01^(365.25/365) - 1`, not -0.99. Flows on the same instant are merged, a non-finite amount throws `MetricsError` and an invalid date `TypeError`.
+- Covariance estimators drop every period where any asset is missing (complete cases), instead of keeping NaN. Fewer than 2 complete periods or series of different lengths throw `MetricsError`; this reaches `computeRebalanceWeights`, `runRebalanceBacktest` and `hrp`, which now throw on such a window (e.g. `lookbackDays: 1`) instead of returning NaN weights.
+- `shrinkCovMatrix` follows Ledoit and Wolf exactly: moments with 1/T, the shrunk matrix scaled by T/(T-1) so its diagonal is the sample variance, and for the constant-correlation target the full `rho` with the Appendix B theta terms. With the diagonal target the matrix moves by about 1e-5 relative; with constant correlation the intensity on four ETFs drops from 0.0096 to 0.0072 and matrix entries move by up to 5.6%. When the target equals the sample (`gamma <= 1e-20 ||S||^2`, e.g. constant correlation with two assets) the intensity is 1, not 0. An unknown target throws `MetricsError`.
+- `ewmaCovMatrix` throws `MetricsError` for a `halfLife` that is not positive.
+- `equalWeight(n)` throws `MetricsError` for `n < 0`.
+
 ## 2.7.0
 
 All of these match Python nanuquant 0.11.0: the same seed gives the same random draws, identical p-values, and statistics to ~1e-15. Two edge cases follow Python 0.12.0 instead: a resample within 1e-12 of the p-value threshold counts as a tie in `bootstrapMeanDifference` and `sliceGrowthBootstrap` (so a statistic that is 0 in exact arithmetic gives the same p-value whichever way it rounds), and a Monte Carlo path of constant returns has a `returnToVol` of 0.

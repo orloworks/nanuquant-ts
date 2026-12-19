@@ -104,14 +104,13 @@ describe('MWR', () => {
     expect(result).toBeLessThanOrEqual(10);
   });
 
-  it('handles near-total-loss scenario within clamp', () => {
-    // 100 → 1 in 1 year = -99% return
+  it('handles near-total-loss scenario', () => {
+    // 100 → 1 over 365 days; a year is 365.25 days, so the rate is 0.01^(365.25/365) - 1
     const result = mwr([
       { date: new Date('2023-01-01'), amount: -100 },
       { date: new Date('2024-01-01'), amount: 1 },
     ]);
-    expect(result).toBeCloseTo(-0.99, 1);
-    expect(result).toBeGreaterThanOrEqual(-0.99);
+    expect(result).toBeCloseTo(0.01 ** (365.25 / 365) - 1, 10);
   });
 
   // =========================================================================

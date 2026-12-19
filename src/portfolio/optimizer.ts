@@ -7,6 +7,12 @@
  * enforced via penalty terms.
  */
 
+import { MetricsError } from "../exceptions";
+import { cagr } from "../core/returns";
+import { sharpe, calmar } from "../core/performance";
+import { maxDrawdown, volatility, ulcerIndex, drawdownStats } from "../core/risk";
+import { smartSharpe, smartSortino, serenityIndex } from "../core/trades";
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -16,7 +22,13 @@ export type OptimizationObjective =
   | "max_sharpe"
   | "min_drawdown"
   | "min_volatility"
-  | "max_calmar";
+  | "max_calmar"
+  | "max_smart_sharpe"
+  | "max_smart_sortino"
+  | "max_serenity"
+  | "min_avg_drawdown"
+  | "min_ulcer"
+  | "min_drawdown_days";
 
 export const OBJECTIVE_LABELS: Record<OptimizationObjective, string> = {
   max_return: "Max Return",
@@ -24,7 +36,66 @@ export const OBJECTIVE_LABELS: Record<OptimizationObjective, string> = {
   min_drawdown: "Min Drawdown",
   min_volatility: "Min Volatility",
   max_calmar: "Max Calmar",
+  max_smart_sharpe: "Max Smart Sharpe",
+  max_smart_sortino: "Max Smart Sortino",
+  max_serenity: "Max Serenity",
+  min_avg_drawdown: "Min Avg Drawdown",
+  min_ulcer: "Min Ulcer Index",
+  min_drawdown_days: "Min Drawdown Days",
 };
+
+/** Score for a non-finite metric, and the bound every score is clamped to. */
+const SCORE_PENALTY = 1e12;
+
+/**
+ * Lower-is-better score of a portfolio return series for an optimisation objective,
+ * ready for `optimizeWeights(w => objectiveScore(obj, portfolioReturnsFor(w)), ...)`.
+ *
+ * "max_*" objectives return the negated metric, "min_*" the metric's magnitude:
+ * cagr, sharpe, calmar, smartSharpe, smartSortino and serenityIndex are negated;
+ * maxDrawdown and drawdownStats().avgDd are made positive; volatility, ulcerIndex
+ * and drawdownStats().longestDdDays are used as they are. Metrics use their
+ * defaults (risk-free rate 0, 252 periods per year).
+ *
+ * The score is never NaN: a NaN metric scores `1e12` (the worst), and every score
+ * is clamped to [-1e12, 1e12], so an infinite serenity index (no drawdown and a
+ * positive return) scores -1e12 (the best). Ratio objectives inherit their metric's
+ * behaviour near zero volatility: float residue in a near-constant series gives a huge
+ * Sharpe (a score near the best), while an exactly constant one gives 0.
+ *
+ * @param objective - The objective to score.
+ * @param portfolioReturns - Period returns of the weighted portfolio.
+ * @returns The score, lower is better.
+ *
+ * @example
+ * ```ts
+ * objectiveScore('max_sharpe', returns); // -sharpe(returns)
+ * objectiveScore('min_drawdown', returns); // -maxDrawdown(returns), e.g. 0.2 for a 20% drawdown
+ * ```
+ */
+export function objectiveScore(
+  objective: OptimizationObjective,
+  portfolioReturns: number[],
+): number {
+  const r = portfolioReturns;
+  let score: number;
+  switch (objective) {
+    case "max_return": score = -cagr(r); break;
+    case "max_sharpe": score = -sharpe(r); break;
+    case "min_drawdown": score = -maxDrawdown(r); break;
+    case "min_volatility": score = volatility(r); break;
+    case "max_calmar": score = -calmar(r); break;
+    case "max_smart_sharpe": score = -smartSharpe(r); break;
+    case "max_smart_sortino": score = -smartSortino(r); break;
+    case "max_serenity": score = -serenityIndex(r); break;
+    case "min_avg_drawdown": score = -drawdownStats(r).avgDd; break;
+    case "min_ulcer": score = ulcerIndex(r); break;
+    case "min_drawdown_days": score = drawdownStats(r).longestDdDays; break;
+    default: throw new MetricsError(`Unknown objective: ${String(objective)}`);
+  }
+  if (Number.isNaN(score)) return SCORE_PENALTY;
+  return Math.min(SCORE_PENALTY, Math.max(-SCORE_PENALTY, score));
+}
 
 export interface OptimizerConfig {
   maxIterations: number; // default 500

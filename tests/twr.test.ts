@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { MetricsError } from '../src/exceptions';
 import { twr } from '../src/returns/twr';
 
 describe('TWR', () => {
@@ -149,35 +150,39 @@ describe('TWR', () => {
     expect(result).toBe(0);
   });
 
-  it('skips period when current value is NaN', () => {
-    // Day 0: 100, Day 1: NaN (skipped), Day 2: 110
-    // Period 1: curr=NaN → skipped
-    // Period 2: prev=NaN → skipped (isFinite fails)
-    // Compounded stays 1, result = 0
+  it('bridges a NaN value: links the last finite value to the next one', () => {
+    // Day 1 is missing, so the sub-period runs from day 0 (100) to day 2 (110)
     const result = twr([{ value: 100 }, { value: NaN }, { value: 110 }]);
-    expect(result).toBe(0);
+    expect(result).toBeCloseTo(0.1, 12);
   });
 
-  it('skips period when current value is Infinity', () => {
-    const result = twr([{ value: 100 }, { value: Infinity }]);
-    expect(result).toBe(0);
+  it('bridges a gap and carries its transfer into the next sub-period', () => {
+    // Deposit of 20 recorded on the missing day counts against the day-2 value
+    const result = twr([
+      { value: 100 },
+      { value: NaN, transferAmount: 20 },
+      { value: 130 },
+    ]);
+    expect(result).toBeCloseTo(0.1, 12);
   });
 
-  it('handles NaN transferAmount gracefully', () => {
-    // adjustedEnd = 110 - NaN = NaN → isFinite check skips the period
+  it('returns 0 when only non-finite values follow the start', () => {
+    expect(twr([{ value: 100 }, { value: Infinity }])).toBe(0);
+  });
+
+  it('treats a NaN transferAmount as no transfer', () => {
     const result = twr([
       { value: 100 },
       { value: 110, transferAmount: NaN },
     ]);
-    expect(result).toBe(0);
+    expect(result).toBeCloseTo(0.1, 12);
   });
 
-  it('handles Infinity transferAmount gracefully', () => {
-    const result = twr([
+  it('throws MetricsError for an infinite transferAmount', () => {
+    expect(() => twr([
       { value: 100 },
       { value: 110, transferAmount: Infinity },
-    ]);
-    expect(result).toBe(0);
+    ])).toThrow(MetricsError);
   });
 
   // =========================================================================

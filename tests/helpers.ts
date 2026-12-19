@@ -57,12 +57,12 @@ export function isClose(
   expected: number,
   tolerance: { rtol: number; atol: number } = TOLERANCES.TIGHT
 ): boolean {
+  if (Number.isNaN(actual) && Number.isNaN(expected)) {
+    return true;
+  }
   if (!Number.isFinite(actual) && !Number.isFinite(expected)) {
     // Both are Infinity or -Infinity
     return actual === expected;
-  }
-  if (Number.isNaN(actual) && Number.isNaN(expected)) {
-    return true;
   }
   if (Number.isNaN(actual) || Number.isNaN(expected)) {
     return false;
