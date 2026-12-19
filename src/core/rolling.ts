@@ -308,6 +308,85 @@ export function rollingCagr(
   return result;
 }
 
+/** One window from {@link worstPeriods}: inclusive positions and its return. */
+export interface WorstPeriod {
+  /** Position of the window's first period in the input. */
+  start: number;
+  /** Position of the window's last period in the input (inclusive). */
+  end: number;
+  /** `prod(1 + r) - 1` over the window; -1 when wealth is wiped out. */
+  return: number;
+}
+
+/**
+ * Find the `k` worst non-overlapping windows of `window` consecutive periods.
+ *
+ * Positions are those of the input as given: a window holding a missing (NaN)
+ * value is skipped, and a window holding a return of -100% or worse (wealth wiped
+ * out) is -1. Windows are taken greedily, worst first (on a tie, the earlier one
+ * first), skipping any that shares a period with one already taken.
+ *
+ * For every window's return rather than the worst few (e.g. for its percentiles),
+ * use `rollingCagr(returns, { rollingPeriod: w, periodsPerYear: w })`.
+ *
+ * @param returns - Period returns.
+ * @param window - Number of consecutive periods in each window (a positive integer).
+ * @param options - Optional parameters.
+ * @param options.k - Number of windows to return (a positive integer). Default: 5.
+ * @returns Up to `k` windows, worst first; fewer when fewer non-overlapping windows
+ *   exist, none when the series is shorter than `window`.
+ * @throws MetricsError if `window` or `k` is not a positive integer.
+ *
+ * @example
+ * ```ts
+ * // the 3 worst quarters (63 trading days) of daily returns
+ * worstPeriods(returns, 63, { k: 3 });
+ * // [{ start, end, return }, ...], worst first
+ * ```
+ */
+export function worstPeriods(
+  returns: number[],
+  window: number,
+  options: { k?: number } = {}
+): WorstPeriod[] {
+  const { k = 5 } = options;
+  validateWindow(window, 'window');
+  validateWindow(k, 'k');
+  const values = validateReturns(returns, { allowEmpty: true, dropNaN: false });
+
+  const candidates: { end: number; ret: number }[] = [];
+  for (let end = window - 1; end < values.length; end++) {
+    let growth = 1;
+    let ruined = false;
+    let missing = false;
+    for (let j = end - window + 1; j <= end; j++) {
+      const r = values[j];
+      if (Number.isNaN(r)) {
+        missing = true;
+        break;
+      }
+      if (r <= -1) ruined = true;
+      growth *= 1 + r;
+    }
+    if (!missing) candidates.push({ end, ret: ruined ? -1 : growth - 1 });
+  }
+  candidates.sort((a, b) => a.ret - b.ret || a.end - b.end);
+
+  // An occupied-position mask keeps the overlap test O(window), however large k is.
+  const occupied = new Uint8Array(values.length);
+  const taken: WorstPeriod[] = [];
+  for (const { end, ret } of candidates) {
+    const start = end - window + 1;
+    let free = true;
+    for (let j = start; j <= end && free; j++) free = occupied[j] === 0;
+    if (!free) continue;
+    occupied.fill(1, start, end + 1);
+    taken.push({ start, end, return: ret });
+    if (taken.length === k) break;
+  }
+  return taken;
+}
+
 /**
  * Calculate the share of periods with a positive return in each trailing window.
  *

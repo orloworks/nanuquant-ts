@@ -46,8 +46,11 @@ function expectTable(got: Map<string, number>, want: Rows, key: (y: number, p: n
 
 describe('match Python at TIGHT', () => {
   it('drawdownStats', () => {
-    expectMatches(drawdownStats(returns), e.drawdownStats, 'drawdownStats');
-    expectMatches(drawdownStats(short), e.drawdownStatsShort, 'drawdownStatsShort');
+    // parity.json predates timeUnderwater/avgUnderwater; tearsheet.test.ts checks those.
+    const older = (s: object): object =>
+      Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'timeUnderwater' && k !== 'avgUnderwater'));
+    expectMatches(older(drawdownStats(returns)), e.drawdownStats, 'drawdownStats');
+    expectMatches(older(drawdownStats(short)), e.drawdownStatsShort, 'drawdownStatsShort');
   });
 
   it('periodStats', () => {
@@ -115,7 +118,7 @@ describe('drawdownStats', () => {
   it('all-positive returns have no drawdown', () => {
     expect(drawdownStats([0.01, 0.02])).toEqual({
       maxDd: 0, maxDdDays: 0, longestDdDays: 0, avgDd: 0, avgDdDays: 0,
-      currentDd: 0, currentDdDays: 0, episodes: 0,
+      currentDd: 0, currentDdDays: 0, episodes: 0, timeUnderwater: 0, avgUnderwater: 0,
     });
   });
 
