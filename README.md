@@ -44,7 +44,7 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Significance**: `neweyWestTTest` (mean return > 0, autocorrelation-robust), `benjaminiHochberg` (false discovery rate)
 - **Robustness**: `tailProfile` (how much of the edge sits in the extreme days), `fragility`, `fragilityBand`
 - **Out-of-sample**: `iota`, `detectDistribution`, `persistenceRating`, `iotaConfidenceInterval`, `walkForwardWindows`, `purgedKfold`, `oosAggregate`, `walkForwardDecay`
-- **Resampling** (seeded, same draws as the Python port): `optimalBlockLength`, `bootstrapMeanDifference`, `sliceGrowthBootstrap`, `pathPermutationDrawdown`, `realityCheck`, `spaTest`, `romanoWolf`, `monteCarlo`
+- **Resampling** (seeded, same draws as the Python port): `optimalBlockLength`, `bootstrapMeanDifference`, `sliceGrowthBootstrap`, `pathPermutationDrawdown`, `realityCheck`, `spaTest`, `romanoWolf`, `monteCarlo`, `monteCarloCalibration`
 - **Correlation**: `correlation`, `covariance`, `downsideCorrelation`, `upsideCorrelation`, `rollingCorrelation`, `drawdownCorrelation`
 - **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`, `linearRegression`, `kde`
 - **Rolling**: `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks`, `rollingCagr`, `rollingWinRate`, `worstPeriods`
