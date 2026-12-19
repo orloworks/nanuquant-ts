@@ -108,6 +108,9 @@ export { varMetric as var };
  * @param options - Optional parameters.
  * @param options.sigma - Sigma multiplier for VaR calculation. Default: 1.0.
  * @param options.confidence - Confidence level. Default: 0.95.
+ * @param options.strict - false (default, QuantStats): the tail is `returns <= VaR` and
+ *   an empty tail gives `min(returns)`. true: the tail is `returns < VaR` and an
+ *   empty tail gives the VaR itself.
  * @returns CVaR as a negative number representing expected return in tail.
  *
  * @example
@@ -118,17 +121,22 @@ export { varMetric as var };
  */
 export function cvar(
   returns: number[],
-  options: { sigma?: number; confidence?: number } = {}
+  options: { sigma?: number; confidence?: number; strict?: boolean } = {}
 ): number {
   const validated = validateReturns(returns, { allowEmpty: true });
   if (validated.length === 0) {
     return 0.0;
   }
 
-  const { sigma = 1.0, confidence = 0.95 } = options;
+  const { sigma = 1.0, confidence = 0.95, strict = false } = options;
 
   // Get the VaR threshold using parametric method
   const varThreshold = varMetric(validated, { sigma, confidence });
+
+  if (strict) {
+    const tail = filter(validated, (r) => r < varThreshold);
+    return tail.length > 0 ? mean(tail) : varThreshold;
+  }
 
   // Filter observations at or below VaR to compute expected shortfall
   let tailTotal = 0;

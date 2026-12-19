@@ -389,6 +389,7 @@ def generate_parity(output_dir: Path) -> None:
         ],
     }
     parity.update(generate_period_parity(output_dir))
+    parity.update(generate_q1_parity(output_dir))
     with open(output_dir / "parity.json", "w") as f:
         json.dump(to_json_safe(parity), f, indent=2)
     print(f"  - expected/normal.json, expected/parity.json ({len(parity)} metrics)")
@@ -417,6 +418,83 @@ def generate_period_parity(output_dir: Path) -> dict:
         "trailingReturnsAsOf": nq.trailing_returns(r, d, as_of=date(2021, 6, 15)),
         "quarterlyReturns": nq.quarterly_returns(r, dates=d).rows(),
         "weeklyReturns": nq.weekly_returns(r, dates=d).rows(),
+    }
+
+
+def generate_q1_parity(output_dir: Path) -> dict:
+    """Newey-West, Benjamini-Hochberg, concentration and turnover, rolling CAGR / win rate /
+    correlation, linear regression, trend clarity, and the opt-in options (nanuquant 0.9.0).
+
+    "Gappy" series are the fixture returns with rows 100, 500-502 and 750 missing (null),
+    and the benchmark with row 300 missing; tests/parity-q1.test.ts rebuilds them as NaN.
+    "Zeros" is the returns rounded to 2 decimals, so some periods are exactly 0.
+    """
+    import nanuquant as nq
+    from nanuquant import indicators as ind
+
+    inputs = json.loads((output_dir.parent / "inputs.json").read_text())
+    rets, bench = inputs["returns"], inputs["benchmark"]
+    r, b = pl.Series(rets), pl.Series(bench)
+    gappy = pl.Series([None if i in (100, 500, 501, 502, 750) else v for i, v in enumerate(rets)],
+                      dtype=pl.Float64)
+    gappy_b = pl.Series([None if i == 300 else v for i, v in enumerate(bench)], dtype=pl.Float64)
+    zeros = pl.Series(np.round(rets, 2))
+    active = r - b
+    price = 100 * (1 + r).cum_prod()
+    gappy_price = pl.Series([None if i in (100, 500) else v for i, v in enumerate(price)],
+                            dtype=pl.Float64)
+
+    def nw(res) -> dict:
+        return {"tStat": res.t_stat, "pValue": res.p_value, "lags": res.lags}
+
+    def fit(res) -> dict:
+        return {"slope": res.slope, "intercept": res.intercept, "rSquared": res.r_squared}
+
+    weights = [[0.5, 0.3, 0.2], [0.25] * 4, [0.6, 0.3], [0.7, -0.2, 0.5], [0.1] * 7 + [0.3]]
+    trades = [([0.6, 0.4, 0.0], [0.5, 0.3, 0.2]), ([0.2, 0.3, 0.5], [0.5, 0.5, 0.0]),
+              ([0.7, -0.2, 0.5], [0.4, 0.1, 0.5])]
+    bh = [0.04, float("nan"), 0.001, 0.03, 0.03, 0.5, float("nan"), 0.2, 0.012, 0.9, 0.049]
+    alpha_cagr, beta_cagr = nq.greeks(r, b, alpha_method="cagr")
+    alpha_cagr_52, _ = nq.greeks(r, b, alpha_method="cagr", periods_per_year=52)
+
+    return {
+        "neweyWest": nw(nq.newey_west_t_test(r)),
+        "neweyWestLags10": nw(nq.newey_west_t_test(r, lags=10)),
+        "neweyWestActive": nw(nq.newey_west_t_test(active)),
+        "neweyWestGappy": nw(nq.newey_west_t_test(gappy)),
+        "bhInput": bh,
+        "benjaminiHochberg": nq.benjamini_hochberg(bh),
+        "concentration": [{"weights": w, "hhi": nq.hhi(w),
+                           "effectiveHoldings": nq.effective_holdings(w)} for w in weights],
+        "turnover": [{"new": n, "old": o, "turnover": nq.turnover(n, o)} for n, o in trades],
+        "rollingCagr63": nq.rolling_cagr(r, rolling_period=63),
+        "rollingCagr20x52": nq.rolling_cagr(r, rolling_period=20, periods_per_year=52),
+        "rollingCagrGappy": nq.rolling_cagr(gappy, rolling_period=21),
+        "rollingWinRate63": nq.rolling_win_rate(r, rolling_period=63),
+        "rollingWinRateZeros": nq.rolling_win_rate(zeros, rolling_period=10),
+        "rollingWinRateGappy": nq.rolling_win_rate(gappy, rolling_period=21),
+        "rollingCorrelation63": nq.rolling_correlation(r, b, rolling_period=63),
+        "rollingCorrelationDefault": nq.rolling_correlation(r, b),
+        "rollingCorrelationGappy": nq.rolling_correlation(gappy, gappy_b, rolling_period=21),
+        "linearRegressionReturns": fit(nq.linear_regression(r)),
+        "linearRegressionPrice": fit(nq.linear_regression(price)),
+        "linearRegressionGappy": fit(nq.linear_regression(gappy_price)),
+        "trendClarity21": ind.trend_clarity(price, 21),
+        "trendClarity3": ind.trend_clarity(price, 3),
+        "trendClarityGappy": ind.trend_clarity(gappy_price, 10),
+        "sortinoDdof1": nq.sortino(r, ddof=1),
+        "sortinoDdof1Rf": nq.sortino(r, risk_free_rate=0.02, ddof=1),
+        "cvarStrict": nq.cvar(r, strict=True),
+        "cvarStrict99": nq.cvar(r, confidence=0.99, strict=True),
+        "consecutiveWinsZerosBreak": nq.consecutive_wins(zeros),
+        "consecutiveWinsZerosSkip": nq.consecutive_wins(zeros, zeros="skip"),
+        "consecutiveLossesZerosBreak": nq.consecutive_losses(zeros),
+        "consecutiveLossesZerosSkip": nq.consecutive_losses(zeros, zeros="skip"),
+        "informationRatioAnnualized": nq.information_ratio(r, b, annualize=True),
+        "informationRatioAnnualized52": nq.information_ratio(r, b, annualize=True,
+                                                             periods_per_year=52),
+        "greeksCagr": {"alpha": alpha_cagr, "beta": beta_cagr},
+        "greeksCagr52Alpha": alpha_cagr_52,
     }
 
 

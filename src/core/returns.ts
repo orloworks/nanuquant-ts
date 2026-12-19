@@ -376,6 +376,9 @@ export function profitFactor(returns: number[]): number {
  * Calculate maximum consecutive winning periods.
  *
  * @param returns - Period returns.
+ * @param options.zeros - How a zero return affects a streak. `'break'` (default,
+ *   QuantStats) ends it; `'skip'` ignores the period, so the streak neither grows nor
+ *   resets.
  * @returns Maximum number of consecutive positive returns.
  *
  * @example
@@ -384,8 +387,16 @@ export function profitFactor(returns: number[]): number {
  * consecutiveWins(returns); // 3
  * ```
  */
-export function consecutiveWins(returns: number[]): number {
-  const validated = validateReturns(returns, { allowEmpty: true });
+export function consecutiveWins(
+  returns: number[],
+  options: { zeros?: 'break' | 'skip' } = {}
+): number {
+  const { zeros = 'break' } = options;
+  if (zeros !== 'break' && zeros !== 'skip') {
+    throw new MetricsError(`zeros must be 'break' or 'skip', got ${String(zeros)}`);
+  }
+  let validated = validateReturns(returns, { allowEmpty: true });
+  if (zeros === 'skip') validated = validated.filter((r) => r !== 0);
   if (validated.length === 0) {
     return 0;
   }
@@ -409,6 +420,9 @@ export function consecutiveWins(returns: number[]): number {
  * Calculate maximum consecutive losing periods.
  *
  * @param returns - Period returns.
+ * @param options.zeros - How a zero return affects a streak. `'break'` (default,
+ *   QuantStats) ends it; `'skip'` ignores the period, so the streak neither grows nor
+ *   resets.
  * @returns Maximum number of consecutive negative returns.
  *
  * @example
@@ -417,8 +431,16 @@ export function consecutiveWins(returns: number[]): number {
  * consecutiveLosses(returns); // 3
  * ```
  */
-export function consecutiveLosses(returns: number[]): number {
-  const validated = validateReturns(returns, { allowEmpty: true });
+export function consecutiveLosses(
+  returns: number[],
+  options: { zeros?: 'break' | 'skip' } = {}
+): number {
+  const { zeros = 'break' } = options;
+  if (zeros !== 'break' && zeros !== 'skip') {
+    throw new MetricsError(`zeros must be 'break' or 'skip', got ${String(zeros)}`);
+  }
+  let validated = validateReturns(returns, { allowEmpty: true });
+  if (zeros === 'skip') validated = validated.filter((r) => r !== 0);
   if (validated.length === 0) {
     return 0;
   }

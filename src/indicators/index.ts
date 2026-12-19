@@ -228,6 +228,36 @@ export function stdDevReturn(
   });
 }
 
+/**
+ * How cleanly price trends over the trailing window: the R² of a straight-line fit,
+ * `corr(window, [0, 1, ..., period - 1])^2`, in [0, 1]. 1 means the prices lie on a
+ * straight line (up or down); near 0 means no linear trend. NaN for a flat window
+ * (zero variance) or one holding a missing price.
+ *
+ * @param period - Window length, at least 3.
+ */
+export function trendClarity(prices: number[], period: number): number[] {
+  checkPeriod(period);
+  if (period < 3) throw new MetricsError(`period must be at least 3, got ${period}`);
+  const xc = Array.from({ length: period }, (_, i) => i - (period - 1) / 2);
+  let sxx = 0;
+  for (const v of xc) sxx += v * v;
+  return rolling(clean(prices), period, (w) => {
+    const m = windowMean(w);
+    let syy = 0;
+    let sxy = 0;
+    let flat = true;
+    for (let i = 0; i < period; i++) {
+      const yc = w[i] - m;
+      syy += yc * yc;
+      sxy += yc * xc[i];
+      if (w[i] !== w[0]) flat = false;
+    }
+    // Exact flatness: the mean leaves residue, so syy of a constant 0.1 window is ~1e-33.
+    return syy > 0 && !flat ? (sxy * sxy) / (sxx * syy) : NaN;
+  });
+}
+
 /** Arithmetic mean of one-period returns over `period` returns (`period + 1` prices). */
 export function movingAverageReturn(
   prices: number[],

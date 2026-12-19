@@ -316,3 +316,58 @@ export function removeOutliersIqr(returns: number[]): number[] {
 
   return filter(validated, (r) => r >= lowerBound && r <= upperBound);
 }
+
+export interface LinearFit {
+  slope: number;
+  intercept: number;
+  rSquared: number;
+}
+
+/**
+ * Fit `values` against their position `0..n-1` by ordinary least squares.
+ *
+ * Centered form: `slope = Sxy / Sxx` about the means, `intercept = mean(y) -
+ * slope * mean(x)`, `rSquared = 1 - SSres / SStot`. The R² of prices against time
+ * over a trailing window is {@link trendClarity}.
+ *
+ * @param values - Any numeric series (returns, prices, equity). Non-finite values
+ *   (NaN, ±Infinity) are skipped but keep their position on the x axis.
+ * @returns With fewer than two usable points the line is undefined:
+ *   `{ slope: NaN, intercept: NaN, rSquared: 0 }`. `rSquared` is 0 for a flat series.
+ *
+ * @example
+ * ```ts
+ * linearRegression([1, 3, 5]); // { slope: 2, intercept: 1, rSquared: 1 }
+ * ```
+ */
+export function linearRegression(values: number[]): LinearFit {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (let i = 0; i < values.length; i++) {
+    if (Number.isFinite(values[i])) {
+      xs.push(i);
+      ys.push(values[i]);
+    }
+  }
+  if (xs.length < 2) return { slope: NaN, intercept: NaN, rSquared: 0 };
+  const mx = mean(xs);
+  const my = mean(ys);
+  let sxx = 0;
+  let sxy = 0;
+  let ssTot = 0;
+  for (let i = 0; i < xs.length; i++) {
+    const dx = xs[i] - mx;
+    const dy = ys[i] - my;
+    sxx += dx * dx;
+    sxy += dx * dy;
+    ssTot += dy * dy;
+  }
+  const slope = sxy / sxx;
+  const intercept = my - slope * mx;
+  let ssRes = 0;
+  for (let i = 0; i < xs.length; i++) {
+    const e = ys[i] - (intercept + slope * xs[i]);
+    ssRes += e * e;
+  }
+  return { slope, intercept, rSquared: ssTot > 0 ? 1 - ssRes / ssTot : 0 };
+}

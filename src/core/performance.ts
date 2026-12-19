@@ -5,6 +5,7 @@
  */
 
 import { getConfig } from '../config';
+import { MetricsError } from '../exceptions';
 import { Greeks } from '../types';
 import { comp, cagr, profitFactor, payoffRatio, winRate, excessReturns } from './returns';
 import type { RiskFree } from './returns';
@@ -73,6 +74,9 @@ export function sharpe(
  * @param options - Optional parameters.
  * @param options.riskFreeRate - Annualized rate, or per-period risk-free returns (e.g. BIL daily returns) aligned with `returns`; see {@link excessReturns}. Default: config (0).
  * @param options.periodsPerYear - Periods per year for annualization.
+ * @param options.ddof - Delta degrees of freedom of the downside deviation: its
+ *   divisor is `n - ddof`. 0 (default) is QuantStats; 1 is the sample form. Returns 0
+ *   when `n <= ddof`.
  * @returns Sortino ratio (mean return / downside deviation).
  *
  * @example
@@ -83,10 +87,10 @@ export function sharpe(
  */
 export function sortino(
   returns: number[],
-  options: { riskFreeRate?: RiskFree; periodsPerYear?: number } = {}
+  options: { riskFreeRate?: RiskFree; periodsPerYear?: number; ddof?: number } = {}
 ): number {
   const config = getConfig();
-  const { riskFreeRate = config.riskFreeRate, periodsPerYear } = options;
+  const { riskFreeRate = config.riskFreeRate, periodsPerYear, ddof = 0 } = options;
   const annFactor = getAnnualizationFactor(
     periodsPerYear ?? config.periodsPerYear
   );
@@ -95,12 +99,12 @@ export function sortino(
     excessReturns(returns, riskFreeRate, { periodsPerYear: annFactor }),
     { allowEmpty: true }
   );
-  if (adjustedReturns.length === 0) {
+  // Calculate downside deviation (non-annualized): sqrt(sum(neg^2) / (n - ddof))
+  const n = adjustedReturns.length;
+  if (n <= ddof) {
     return 0.0;
   }
 
-  // Calculate downside deviation (non-annualized)
-  const n = adjustedReturns.length;
   let nNegative = 0;
   let squaredSum = 0;
   for (let i = 0; i < n; i++) {
@@ -116,7 +120,7 @@ export function sortino(
     return meanRet > 0 ? Infinity : 0.0;
   }
 
-  const downside = Math.sqrt(squaredSum / n);
+  const downside = Math.sqrt(squaredSum / (n - ddof));
 
   if (downside === 0) {
     const meanRet = mean(adjustedReturns);
@@ -453,6 +457,9 @@ export function recoveryFactor(returns: number[]): number {
  * @param benchmark - Benchmark period returns (same frequency).
  * @param options - Optional parameters.
  * @param options.periodsPerYear - Periods per year for annualization.
+ * @param options.alphaMethod - `'mean'` (default, QuantStats):
+ *   `(mean(r) - beta * mean(b)) * periodsPerYear`. `'cagr'`:
+ *   `cagr(r) - beta * cagr(b)`, on the paired rows.
  * @returns { alpha, beta } where alpha is annualized excess return.
  *
  * @example
@@ -465,8 +472,12 @@ export function recoveryFactor(returns: number[]): number {
 export function greeks(
   returns: number[],
   benchmark: number[],
-  options: { periodsPerYear?: number } = {}
+  options: { periodsPerYear?: number; alphaMethod?: 'mean' | 'cagr' } = {}
 ): Greeks {
+  const { alphaMethod = 'mean' } = options;
+  if (alphaMethod !== 'mean' && alphaMethod !== 'cagr') {
+    throw new MetricsError(`alphaMethod must be 'mean' or 'cagr', got ${String(alphaMethod)}`);
+  }
   const [validatedReturns, validatedBenchmark] = alignPair(returns, benchmark, { allowEmpty: true });
 
   if (validatedReturns.length === 0 || validatedReturns.length < 2) {
@@ -498,6 +509,13 @@ export function greeks(
     beta = cov / varBench;
   }
 
+  if (alphaMethod === 'cagr') {
+    const { periodsPerYear } = options;
+    const growthR = cagr(validatedReturns, { periodsPerYear });
+    const growthB = cagr(validatedBenchmark, { periodsPerYear });
+    return { alpha: growthR - beta * growthB, beta };
+  }
+
   // Alpha (annualized): alpha_period = mean_ret - beta * mean_bench
   const alphaPeriod = meanRet - beta * meanBench;
   const alpha = alphaPeriod * annFactor;
@@ -510,6 +528,8 @@ export function greeks(
  *
  * @param returns - Strategy period returns.
  * @param benchmark - Benchmark period returns.
+ * @param options.annualize - Multiply by `sqrt(periodsPerYear)`. Default: false (per period).
+ * @param options.periodsPerYear - Used only when `annualize` is true. Default: config (252).
  * @returns Information ratio (active return / tracking error).
  *
  * @example
@@ -521,7 +541,8 @@ export function greeks(
  */
 export function informationRatio(
   returns: number[],
-  benchmark: number[]
+  benchmark: number[],
+  options: { annualize?: boolean; periodsPerYear?: number } = {}
 ): number {
   const [validatedReturns, validatedBenchmark] = alignPair(returns, benchmark, { allowEmpty: true });
 
@@ -539,7 +560,10 @@ export function informationRatio(
     return 0.0;
   }
 
-  return meanActive / stdActive;
+  const ratio = meanActive / stdActive;
+  if (!options.annualize) return ratio;
+  const annFactor = getAnnualizationFactor(options.periodsPerYear ?? getConfig().periodsPerYear);
+  return ratio * Math.sqrt(annFactor);
 }
 
 /**

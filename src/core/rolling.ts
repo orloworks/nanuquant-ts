@@ -264,6 +264,89 @@ export function rollingSortino(
 }
 
 /**
+ * Calculate the compound annual growth rate of each trailing window.
+ *
+ * @param returns - Period returns.
+ * @param options - Optional parameters.
+ * @param options.rollingPeriod - Window size. Default: 126.
+ * @param options.periodsPerYear - Periods per year for annualization. Default: global config (252).
+ * @returns `prod(1 + r)^(periodsPerYear / rollingPeriod) - 1` per window. A window
+ *   holding a return of -100% or worse (wealth wiped out) is -1.
+ *
+ * @example
+ * ```ts
+ * rollingCagr(returns, { rollingPeriod: 63 });
+ * ```
+ */
+export function rollingCagr(
+  returns: number[],
+  options: { rollingPeriod?: number; periodsPerYear?: number } = {}
+): number[] {
+  const validated = validateReturns(returns, { allowEmpty: true, dropNaN: false });
+  const { rollingPeriod = 126, periodsPerYear = getConfig().periodsPerYear } = options;
+  const result: number[] = new Array(validated.length).fill(NaN);
+  const exponent = getAnnualizationFactor(periodsPerYear) / rollingPeriod;
+
+  for (let i = rollingPeriod - 1; i < validated.length; i++) {
+    // Log-sum, as in Python, so the two agree to rounding.
+    let logGrowth = 0;
+    let ruined = false;
+    let missing = false;
+    for (let j = i - rollingPeriod + 1; j <= i; j++) {
+      const r = validated[j];
+      if (Number.isNaN(r)) {
+        missing = true;
+        break;
+      }
+      if (r <= -1) ruined = true;
+      else logGrowth += Math.log(1 + r);
+    }
+    if (!missing) result[i] = ruined ? -1 : Math.exp(logGrowth * exponent) - 1;
+  }
+
+  return result;
+}
+
+/**
+ * Calculate the share of periods with a positive return in each trailing window.
+ *
+ * @param returns - Period returns.
+ * @param options - Optional parameters.
+ * @param options.rollingPeriod - Window size. Default: 126.
+ * @returns `count(r > 0) / rollingPeriod` per window: a zero return counts as a period
+ *   but not as a win (unlike {@link winRate}, which drops zeros).
+ *
+ * @example
+ * ```ts
+ * rollingWinRate([0.01, 0.0, -0.01, 0.02], { rollingPeriod: 2 }); // [NaN, 0.5, 0, 0.5]
+ * ```
+ */
+export function rollingWinRate(
+  returns: number[],
+  options: { rollingPeriod?: number } = {}
+): number[] {
+  const validated = validateReturns(returns, { allowEmpty: true, dropNaN: false });
+  const { rollingPeriod = 126 } = options;
+  const result: number[] = new Array(validated.length).fill(NaN);
+
+  for (let i = rollingPeriod - 1; i < validated.length; i++) {
+    let wins = 0;
+    let missing = false;
+    for (let j = i - rollingPeriod + 1; j <= i; j++) {
+      const r = validated[j];
+      if (Number.isNaN(r)) {
+        missing = true;
+        break;
+      }
+      if (r > 0) wins++;
+    }
+    if (!missing) result[i] = wins / rollingPeriod;
+  }
+
+  return result;
+}
+
+/**
  * Calculate rolling beta relative to benchmark.
  *
  * @param returns - Strategy period returns.
