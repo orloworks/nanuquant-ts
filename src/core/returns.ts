@@ -127,9 +127,9 @@ export function cagr(
 
   const totalReturn = comp(validated);
 
-  // Handle negative total returns that would cause issues with fractional exponents
+  // Wiped out: -100% a year, as in the Python library (a fractional power of <= 0 is undefined)
   if (totalReturn <= -1) {
-    return -Infinity;
+    return -1;
   }
 
   const years = validated.length / annFactor;

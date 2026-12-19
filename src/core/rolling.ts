@@ -14,7 +14,7 @@
 import { RollingGreeks } from '../types';
 import { getConfig } from '../config';
 import { getAnnualizationFactor, mean, std, sum } from './utils';
-import { validateReturns, validateBenchmarkMatch } from './validation';
+import { validateReturns, validateBenchmarkMatch, validateWindow } from './validation';
 import { excessReturns } from './returns';
 import type { RiskFree } from './returns';
 
@@ -284,6 +284,7 @@ export function rollingCagr(
 ): number[] {
   const validated = validateReturns(returns, { allowEmpty: true, dropNaN: false });
   const { rollingPeriod = 126, periodsPerYear = getConfig().periodsPerYear } = options;
+  validateWindow(rollingPeriod, 'rollingPeriod');
   const result: number[] = new Array(validated.length).fill(NaN);
   const exponent = getAnnualizationFactor(periodsPerYear) / rollingPeriod;
 
@@ -327,6 +328,7 @@ export function rollingWinRate(
 ): number[] {
   const validated = validateReturns(returns, { allowEmpty: true, dropNaN: false });
   const { rollingPeriod = 126 } = options;
+  validateWindow(rollingPeriod, 'rollingPeriod');
   const result: number[] = new Array(validated.length).fill(NaN);
 
   for (let i = rollingPeriod - 1; i < validated.length; i++) {

@@ -5,7 +5,7 @@
  */
 
 import { mean, std, sum } from './utils';
-import { alignPair, validateBenchmarkMatch } from './validation';
+import { alignPair, validateBenchmarkMatch, validateWindow } from './validation';
 
 /**
  * Calculate Pearson correlation coefficient.
@@ -201,6 +201,7 @@ export function rollingCorrelation(
   windowSize: number = 126
 ): number[] {
   validateBenchmarkMatch(x, y);
+  validateWindow(windowSize, 'windowSize');
   const result: number[] = new Array(x.length).fill(NaN);
 
   for (let i = windowSize - 1; i < x.length; i++) {

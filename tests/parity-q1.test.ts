@@ -1,6 +1,6 @@
 /**
  * Newey-West, Benjamini-Hochberg, concentration, rolling CAGR / win rate / correlation,
- * regression, trend clarity and the opt-in options, against Python nanuquant 0.9.0
+ * regression, trend clarity and the opt-in options, against Python nanuquant 0.9.1
  * (tests/fixtures/expected/parity.json; see generate_q1_parity in generate-fixtures.py),
  * plus the edge cases of Python's tests/test_parity_q1.py.
  */
@@ -28,6 +28,7 @@ import {
   mean,
   std,
   MetricsError,
+  BenchmarkMismatchError,
   type NeweyWestResult,
   type LinearFit,
 } from '../src';
@@ -312,6 +313,12 @@ describe('opt-in option edge cases', () => {
   it('cvar strict falls back to VaR and excludes the cutoff', () => {
     const flat = new Array(20).fill(0.01);
     expect(cvar(flat, { strict: true })).toBe(varMetric(flat));
+    // std exactly 0: VaR is the mean, not NaN (Python 0.9.1)
+    for (const level of [0.5, 0, -0.25]) {
+      const zeroStd = new Array(20).fill(level);
+      expect(varMetric(zeroStd)).toBe(level);
+      expect(cvar(zeroStd, { strict: true })).toBe(level);
+    }
     const x = Array.from({ length: 50 }, (_, i) => [-0.05, -0.01, 0, 0.01, 0.02][i % 5]);
     const threshold = varMetric(x);
     expect(cvar(x, { strict: true })).toBe(mean(x.filter((v) => v < threshold)));
@@ -337,5 +344,23 @@ describe('opt-in option edge cases', () => {
     expect(g.beta).toBe(greeks(r10, b10).beta);
     assertClose(g.alpha, cagr(r10) - g.beta * cagr(b10), { rtol: 1e-12, atol: 0 });
     expect(() => greeks(r10, b10, { alphaMethod: 'median' as 'mean' })).toThrow(/alphaMethod/);
+  });
+});
+
+describe('review follow-ups', () => {
+  it('rolling windows must be positive integers', () => {
+    for (const w of [0, -1, 2.5]) {
+      expect(() => rollingCagr([0.1, 0.2, 0.3], { rollingPeriod: w })).toThrow(MetricsError);
+      expect(() => rollingWinRate([0.1, 0.2, 0.3], { rollingPeriod: w })).toThrow(MetricsError);
+      expect(() => rollingCorrelation([0.1, 0.2, 0.3], [0.3, 0.1, 0.2], w)).toThrow(MetricsError);
+    }
+  });
+  it('rollingCorrelation rejects a length mismatch', () => {
+    expect(() => rollingCorrelation([0.1, 0.2], [0.1], 2)).toThrow(BenchmarkMismatchError);
+  });
+  it("greeks alphaMethod 'cagr' uses -1 for a wiped-out series, as Python does", () => {
+    const { alpha, beta } = greeks([0.01, -1, 0.03], [0, 0.01, 0.02], { alphaMethod: 'cagr' });
+    expect(alpha).toBe(-1 - beta * cagr([0, 0.01, 0.02]));
+    expect(Number.isFinite(alpha)).toBe(true);
   });
 });

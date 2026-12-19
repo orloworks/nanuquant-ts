@@ -96,7 +96,7 @@ export function ema(prices: number[], period: number, options: { adjust?: boolea
  * Relative Strength Index (Wilder smoothing, `alpha = 1 / period`), 0 to 100.
  *
  * `seed: 'zero'` (default) starts smoothing at the first price with a zero change;
- * `'first_change'` starts at the first real change (pandas-ta / Composer), NaN at the
+ * `'first_change'` starts at the first real change (as pandas-ta does), NaN at the
  * first price. A missing price is skipped, so a gap equals removing that row.
  * NaN where the price is missing or average gain and loss are both zero.
  */

@@ -241,9 +241,9 @@ describe("returns branch coverage", () => {
     expect(comp([])).toBe(0);
   });
 
-  it("cagr returns -Infinity for total loss", () => {
+  it("cagr returns -1 for total loss", () => {
     // Returns that compound to <= -1 (total loss)
-    expect(cagr([-1])).toBe(-Infinity);
+    expect(cagr([-1])).toBe(-1);
   });
 
   it("cagr returns 0 for empty", () => {

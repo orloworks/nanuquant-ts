@@ -423,7 +423,7 @@ def generate_period_parity(output_dir: Path) -> dict:
 
 def generate_q1_parity(output_dir: Path) -> dict:
     """Newey-West, Benjamini-Hochberg, concentration and turnover, rolling CAGR / win rate /
-    correlation, linear regression, trend clarity, and the opt-in options (nanuquant 0.9.0).
+    correlation, linear regression, trend clarity, and the opt-in options (nanuquant 0.9.1).
 
     "Gappy" series are the fixture returns with rows 100, 500-502 and 750 missing (null),
     and the benchmark with row 300 missing; tests/parity-q1.test.ts rebuilds them as NaN.

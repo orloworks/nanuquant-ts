@@ -9,6 +9,7 @@ import {
   BenchmarkMismatchError,
   EmptySeriesError,
   InsufficientDataError,
+  MetricsError,
 } from '../exceptions';
 
 /**
@@ -129,6 +130,13 @@ export function validateBenchmarkMatch(
 export function validatePositive(value: number, name: string = 'value'): void {
   if (value <= 0) {
     throw new Error(`${name} must be positive, got ${value}`);
+  }
+}
+
+/** Throw unless a rolling window size is a positive integer. */
+export function validateWindow(window: number, name: string = 'window'): void {
+  if (!Number.isInteger(window) || window < 1) {
+    throw new MetricsError(`${name} must be a positive integer, got ${window}`);
   }
 }
 

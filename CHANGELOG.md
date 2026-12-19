@@ -25,6 +25,8 @@ All of these match Python nanuquant 0.9.1 (rtol 1e-8, most to ~1e-14).
   - `windowSize` is optional and defaults to 126.
   - Series of different lengths still throw `BenchmarkMismatchError`.
   - Output on complete, non-flat data is unchanged.
+  - `windowSize` must be a positive integer; 0, negative or fractional sizes throw `MetricsError` (they used to return all NaN). `rollingCagr` and `rollingWinRate` check `rollingPeriod` the same way.
+- `cagr` of a wiped-out series (compound return <= -100%) is -1, as in Python. It used to be `-Infinity`, which also made `calmar` and `greeks({ alphaMethod: 'cagr' })` infinite.
 
 ## 2.4.1
 
