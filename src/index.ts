@@ -135,7 +135,7 @@ export {
 } from "./core/trades";
 
 // Sharpe robustness (Bailey & López de Prado) and significance testing
-export type { NeweyWestResult } from "./core/robustness";
+export type { NeweyWestResult, TailProfile, FragilityBand } from "./core/robustness";
 
 export {
   probabilisticSharpeRatio,
@@ -145,7 +145,24 @@ export {
   deflatedSharpeHaircut,
   neweyWestTTest,
   benjaminiHochberg,
+  tailProfile,
+  fragility,
+  fragilityBand,
 } from "./core/robustness";
+
+// Out-of-sample evaluation: iota, walk-forward and purged k-fold splits
+export type { IotaMethod, DistributionShape, OosAggregate, WalkForwardDecay } from "./core/oos";
+
+export {
+  iota,
+  detectDistribution,
+  persistenceRating,
+  iotaConfidenceInterval,
+  walkForwardWindows,
+  purgedKfold,
+  oosAggregate,
+  walkForwardDecay,
+} from "./core/oos";
 
 // Correlation metrics
 export {
@@ -169,6 +186,7 @@ export {
   outliers,
   removeOutliers,
   linearRegression,
+  kde,
 } from "./core/distribution";
 
 // Rolling metrics
@@ -307,4 +325,11 @@ export {
   stdDevReturn,
   movingAverageReturn,
   trendClarity,
+  bollingerBands,
+  macd,
+  ppo,
+  aroon,
+  momentum13612w,
+  momentum13612u,
+  sma12Momentum,
 } from "./indicators";

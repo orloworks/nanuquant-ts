@@ -42,11 +42,13 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Trading**: `smartSharpe`, `smartSortino`, `adjustedSortino`, `autocorrPenalty`, `riskOfRuin`, `cpcIndex`, `serenityIndex`, `exposure`
 - **Sharpe robustness** (Bailey & López de Prado): `probabilisticSharpeRatio`, `deflatedSharpeRatio`, `minimumTrackRecordLength`, `expectedMaxSharpe`, `deflatedSharpeHaircut`
 - **Significance**: `neweyWestTTest` (mean return > 0, autocorrelation-robust), `benjaminiHochberg` (false discovery rate)
+- **Robustness**: `tailProfile` (how much of the edge sits in the extreme days), `fragility`, `fragilityBand`
+- **Out-of-sample**: `iota`, `detectDistribution`, `persistenceRating`, `iotaConfidenceInterval`, `walkForwardWindows`, `purgedKfold`, `oosAggregate`, `walkForwardDecay`
 - **Correlation**: `correlation`, `covariance`, `downsideCorrelation`, `upsideCorrelation`, `rollingCorrelation`
-- **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`, `linearRegression`
+- **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`, `linearRegression`, `kde`
 - **Rolling**: `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks`, `rollingCagr`, `rollingWinRate`
 - **Timeseries**: `cumulativeReturns`, `yearlyReturns`, `quarterlyReturns`, `monthlyReturns`, `weeklyReturns`, `histogram`, `periodReturns`, `periodStats`, `trailingReturns`
-- **Indicators** (on prices): `currentPrice`, `sma`, `ema`, `rsi`, `cumulativeReturn`, `windowMaxDrawdown`, `currentDrawdown`, `stdDevReturn`, `movingAverageReturn`, `trendClarity`
+- **Indicators** (on prices): `currentPrice`, `sma`, `ema`, `rsi`, `cumulativeReturn`, `windowMaxDrawdown`, `currentDrawdown`, `stdDevReturn`, `movingAverageReturn`, `trendClarity`, `bollingerBands`, `macd`, `ppo`, `aroon`, `momentum13612w`, `momentum13612u`, `sma12Momentum`
 
 ### Portfolio Optimization
 - **Allocation**: Equal weight, inverse volatility, risk parity, Hierarchical Risk Parity (HRP)

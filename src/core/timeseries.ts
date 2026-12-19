@@ -7,6 +7,7 @@
  */
 
 import { sum, mean, std, quantile, min as iterMin, max as iterMax } from './utils';
+import { MetricsError } from '../exceptions';
 import { validateReturns } from './validation';
 import { geometricMean, skewness, kurtosis } from './distribution';
 
@@ -174,7 +175,13 @@ export function simpleReturns(logRets: number[]): number[] {
  * @param options - Optional parameters.
  * @param options.bins - Number of bins. Default: 50.
  * @param options.density - If true, normalize to density (area sums to 1). Default: false.
+ * @param options.range - `[lo, hi]` edges to bin over instead of the data's own min and
+ *   max, e.g. to share bins across several series. Bin `i` spans `lo + i*width` to
+ *   `lo + (i+1)*width` with `width = (hi - lo) / bins` (1 when `hi == lo`); a value
+ *   outside the range is counted in the nearest end bin. Non-finite values are skipped,
+ *   and every one of the `bins` bins is returned, even with no data.
  * @returns Array of histogram bins.
+ * @throws MetricsError with `range` if `bins < 1` or the range is not finite with `lo <= hi`.
  *
  * @example
  * ```ts
@@ -184,10 +191,11 @@ export function simpleReturns(logRets: number[]): number[] {
  */
 export function histogram(
   returns: number[],
-  options: { bins?: number; density?: boolean } = {}
+  options: { bins?: number; density?: boolean; range?: [number, number] } = {}
 ): HistogramBin[] {
   const validated = validateReturns(returns, { allowEmpty: true });
-  const { bins = 50, density = false } = options;
+  const { bins = 50, density = false, range } = options;
+  if (range !== undefined) return rangeHistogram(validated, bins, density, range);
 
   if (validated.length === 0) {
     return [];
@@ -247,6 +255,41 @@ export function histogram(
   }
 
   return result;
+}
+
+/** {@link histogram} over fixed edges, out-of-range values clamped into the end bins. */
+function rangeHistogram(
+  returns: number[],
+  bins: number,
+  density: boolean,
+  range: [number, number]
+): HistogramBin[] {
+  if (!Number.isInteger(bins) || bins < 1) {
+    throw new MetricsError(`bins must be a positive integer, got ${bins}`);
+  }
+  const [lo, hi] = range;
+  if (!(Number.isFinite(lo) && Number.isFinite(hi) && hi >= lo)) {
+    throw new MetricsError(`range must be finite [lo, hi] with lo <= hi, got [${lo}, ${hi}]`);
+  }
+  const values = returns.filter(Number.isFinite);
+  const width = hi > lo ? (hi - lo) / bins : 1;
+  const counts = new Array<number>(bins).fill(0);
+  for (const v of values) {
+    counts[Math.min(Math.max(Math.floor((v - lo) / width), 0), bins - 1)]++;
+  }
+  const total = Math.max(values.length, 1);
+  return counts.map((count, i) => {
+    const binStart = lo + width * i;
+    const bin: HistogramBin = {
+      binStart,
+      binEnd: lo + width * (i + 1),
+      binCenter: binStart + width / 2,
+      count,
+      frequency: count / total,
+    };
+    if (density) bin.density = bin.frequency / width;
+    return bin;
+  });
 }
 
 /**
@@ -812,10 +855,10 @@ export interface TrailingReturns {
 const DAY_MS = 86400000;
 
 /** Days since 1970-01-01 of the UTC calendar day of a timestamp (time of day dropped). */
-const utcDay = (ms: number): number => Math.floor(ms / DAY_MS);
+export const utcDay = (ms: number): number => Math.floor(ms / DAY_MS);
 
 /** The UTC day `months` calendar months before y-m-d (m 0-based), clamped to the month's last day. */
-function minusMonths(y: number, m: number, d: number, months: number): number {
+export function minusMonths(y: number, m: number, d: number, months: number): number {
   const total = y * 12 + m - months;
   const year = Math.floor(total / 12);
   const month = total - year * 12;

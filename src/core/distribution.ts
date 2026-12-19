@@ -6,7 +6,8 @@
  * statistical distribution functions (chi-squared, etc.) that need scipy.
  */
 
-import { mean, std, filter, quantile } from './utils';
+import { MetricsError } from '../exceptions';
+import { mean, std, filter, quantile, min, max } from './utils';
 import { validateReturns } from './validation';
 
 /**
@@ -341,12 +342,24 @@ export interface LinearFit {
  * ```
  */
 export function linearRegression(values: number[]): LinearFit {
+  return ols(
+    values.map((_, i) => i),
+    values
+  );
+}
+
+/**
+ * OLS of `y` on `x` over the pairs where both are finite; see {@link linearRegression}.
+ * No spread in `x` (`Sxx < 1e-12`) leaves the line undefined, like fewer than two pairs.
+ * @internal
+ */
+export function ols(x: number[], y: number[]): LinearFit {
   const xs: number[] = [];
   const ys: number[] = [];
-  for (let i = 0; i < values.length; i++) {
-    if (Number.isFinite(values[i])) {
-      xs.push(i);
-      ys.push(values[i]);
+  for (let i = 0; i < x.length; i++) {
+    if (Number.isFinite(x[i]) && Number.isFinite(y[i])) {
+      xs.push(x[i]);
+      ys.push(y[i]);
     }
   }
   if (xs.length < 2) return { slope: NaN, intercept: NaN, rSquared: 0 };
@@ -362,6 +375,7 @@ export function linearRegression(values: number[]): LinearFit {
     sxy += dx * dy;
     ssTot += dy * dy;
   }
+  if (sxx < 1e-12) return { slope: NaN, intercept: NaN, rSquared: 0 };
   const slope = sxy / sxx;
   const intercept = my - slope * mx;
   let ssRes = 0;
@@ -370,4 +384,86 @@ export function linearRegression(values: number[]): LinearFit {
     ssRes += e * e;
   }
   return { slope, intercept, rSquared: ssTot > 0 ? 1 - ssRes / ssTot : 0 };
+}
+
+/** `0.9 * min(sd, IQR / 1.34) * n^-0.2`; sd alone when the IQR is 0; NaN when not positive. */
+function silvermanBandwidth(values: number[]): number {
+  const n = values.length;
+  if (n < 2) return NaN;
+  const sd = std(values, 1);
+  const iqr = quantile(values, 0.75) - quantile(values, 0.25);
+  const spread = iqr > 0 ? Math.min(sd, iqr / 1.34) : sd;
+  return spread > 0 ? 0.9 * spread * n ** -0.2 : NaN;
+}
+
+/**
+ * Gaussian kernel density estimate of the return distribution:
+ * `density(x) = sum(phi((x - r_i) / h)) / (n * h)`.
+ *
+ * @param returns - Period returns. Missing and non-finite values are skipped.
+ * @param options.points - Where to evaluate the density. Default: 512 evenly spaced
+ *   points from `min - 3h` to `max + 3h`, as R's `density()` (just `min` to `max` when
+ *   `h` is undefined; all at 0 with no returns).
+ * @param options.bandwidth - `'silverman'` (default) is
+ *   `h = 0.9 * min(sd, IQR / 1.34) * n^-0.2` (Silverman 1986), with sd at ddof=1,
+ *   linear-percentile IQR, and sd alone when the IQR is 0. A number is used as given
+ *   and must be positive.
+ * @returns `{ points, density }`. The density is NaN everywhere when the Silverman
+ *   bandwidth is undefined: fewer than two returns, or a flat series.
+ * @throws MetricsError for an unknown bandwidth rule or a non-positive bandwidth.
+ *
+ * @example
+ * ```ts
+ * const { points, density } = kde([-0.02, -0.01, 0, 0.01, 0.02]); // 512 points each
+ * ```
+ */
+export function kde(
+  returns: number[],
+  options: { points?: number[]; bandwidth?: 'silverman' | number } = {}
+): { points: number[]; density: number[] } {
+  const r = validateReturns(returns, { allowEmpty: true }).filter(Number.isFinite);
+  const bandwidth = options.bandwidth ?? 'silverman';
+  let h: number;
+  if (typeof bandwidth === 'string') {
+    if (bandwidth !== 'silverman') {
+      throw new MetricsError(`unsupported bandwidth '${bandwidth}'; use 'silverman' or a number`);
+    }
+    h = silvermanBandwidth(r);
+  } else {
+    h = bandwidth;
+    if (!(Number.isFinite(h) && h > 0)) {
+      throw new MetricsError(`bandwidth must be a positive number, got ${bandwidth}`);
+    }
+  }
+  let points: number[];
+  if (options.points === undefined) {
+    const lo = r.length ? min(r) : 0;
+    const hi = r.length ? max(r) : 0;
+    const cut = Number.isFinite(h) ? 3 * h : 0;
+    points = linspace(lo - cut, hi + cut, 512);
+  } else {
+    points = options.points.slice();
+  }
+  const density = new Array<number>(points.length).fill(NaN);
+  if (Number.isFinite(h) && r.length > 0) {
+    // One grid point at a time: O(1) extra memory whatever the sample size.
+    const norm = r.length * h * Math.sqrt(2 * Math.PI);
+    for (let i = 0; i < points.length; i++) {
+      let total = 0;
+      for (const v of r) {
+        const z = (points[i] - v) / h;
+        total += Math.exp(-0.5 * z * z);
+      }
+      density[i] = total / norm;
+    }
+  }
+  return { points, density };
+}
+
+/** `num` evenly spaced values from `start` to `stop` inclusive, as numpy's `linspace`. */
+function linspace(start: number, stop: number, num: number): number[] {
+  const step = (stop - start) / (num - 1);
+  const out = Array.from({ length: num }, (_, i) => i * step + start);
+  out[num - 1] = stop;
+  return out;
 }

@@ -14,6 +14,8 @@ Complete API reference for all exported functions, types, and classes.
 - [Performance Metrics](#performance-metrics)
 - [Trading Metrics](#trading-metrics)
 - [Sharpe Robustness](#sharpe-robustness)
+- [Tail Profile and Fragility](#tail-profile-and-fragility)
+- [Out-of-Sample Evaluation](#out-of-sample-evaluation)
 - [Correlation Metrics](#correlation-metrics)
 - [Distribution Metrics](#distribution-metrics)
 - [Rolling Metrics](#rolling-metrics)
@@ -815,6 +817,102 @@ Benjamini-Hochberg adjusted p-values (false discovery rate), in input order, cap
 
 ---
 
+## Tail Profile and Fragility
+
+### tailProfile
+
+```typescript
+interface TailProfile {
+  tailScore: number; tailConcentration: number; excessKurtosis: number;
+  baseWinRate: number; strippedWinRate: number; wrDelta: number;
+}
+function tailProfile(returns: number[], benchmark?: number[], options?: { quantile?: number }): TailProfile
+```
+How much of the win rate and of the gains comes from the most extreme days. A win is a return above the benchmark (above 0 without one); with a benchmark only rows where both are present count. `strippedWinRate` is the win rate over days with `|r|` below its `quantile` (default 0.95), falling back to `baseWinRate` when fewer than 5 remain; `wrDelta = max(base - stripped, 0)`. `tailConcentration` is the share of the total gain from the gain days at or above the `quantile` rank of the gains (0 with fewer than two gain days). `excessKurtosis` is the population excess kurtosis (0 for a flat series). `tailScore = min(0.5 * tailConcentration + 0.5 * min(wrDelta / 0.15, 1), 1)`. Fewer than 5 rows gives all NaN. Throws `BenchmarkMismatchError` on a length mismatch.
+
+### fragility / fragilityBand
+
+```typescript
+function fragility(winRates: number[], counts: number[]): number
+type FragilityBand = 'robust' | 'stable' | 'moderate' | 'fragile' | 'very fragile'
+function fragilityBand(score: number): FragilityBand | null
+```
+`fragility` is the count-weighted coefficient of variation of win rates across a parameter grid, `min(1, sd / |mean|)`. Cells with a NaN win rate or a count <= 0 are skipped; NaN when none remain or the mean is 0. `fragilityBand` reads a score (or a `tailScore`): below 0.15 robust, 0.35 stable, 0.55 moderate, 0.75 fragile, else very fragile; null for NaN.
+
+---
+
+## Out-of-Sample Evaluation
+
+### iota
+
+```typescript
+function iota(
+  isValues: number[], oosValue: number, nOos: number,
+  options?: { method?: 'auto' | 'standard' | 'robust' | 'percentile'; lowerIsBetter?: boolean }
+): number
+```
+How many in-sample spreads the out-of-sample metric sits from the in-sample median, times `w = min(1, sqrt(nOos / 252))`. `'standard'` divides by the std (ddof=1), `'robust'` by `(q75 - q25) / 1.35`; `'percentile'` is `w * PhiInv(p)` with `p` the OOS value's percentile rank (`z = -10` or `+10` at the ends). `'auto'` (default) needs 10 finite values and picks robust when `detectDistribution` flags skew or fat tails. `lowerIsBetter` negates the score. NaN with fewer than 2 finite values, a spread below 1e-6 or a NaN `oosValue`; an infinite `oosValue` scores `±2`. Throws `MetricsError` for an unknown method or a negative `nOos`.
+
+### detectDistribution
+
+```typescript
+interface DistributionShape { skew: number; excessKurtosis: number; isSkewed: boolean; fatTails: boolean; method: 'standard' | 'robust' }
+function detectDistribution(values: number[]): DistributionShape
+```
+Bias-corrected skew and excess kurtosis; `isSkewed = |skew| > 1`, `fatTails = excessKurtosis > 3`. Fewer than 10 finite values, or no spread, gives NaN moments and `'standard'`.
+
+### persistenceRating
+
+```typescript
+function persistenceRating(iota: number): number
+```
+`100 * exp(iota / 2)` rounded half up and clamped to [1, 500]; 100 for a non-finite iota.
+
+### iotaConfidenceInterval
+
+```typescript
+function iotaConfidenceInterval(iota: number, nOos: number, effectiveN: number, z?: number): [number, number]
+```
+`iota ± z * se` with `se = w * sqrt(1 + (1.25 / sqrt(n))^2 + (iota / w)^2 / (2 (n - 1)))`, `n = max(2, effectiveN)`, `z` default 1.96. NaN pair for a non-finite iota or `nOos = 0`.
+
+### walkForwardWindows
+
+```typescript
+function walkForwardWindows(
+  n: number,
+  options: { train: number; test: number; step?: number; embargo?: number; mode?: 'rolling' | 'expanding' }
+): [number, number, number, number][]
+```
+`[trainStart, trainEnd, testStart, testEnd]` index windows, ends exclusive. Each test block starts `embargo` (default 0) periods after its train block; windows advance by `step` (default `test`). `'expanding'` anchors train at 0. Invalid counts or mode throw `MetricsError`.
+
+### purgedKfold
+
+```typescript
+function purgedKfold(n: number, nSplits: number, options?: { embargo?: number }): [number[], number[]][]
+```
+Contiguous k-fold `[trainIdx, testIdx]` pairs. Fold `f` tests `[floor(f n / k), floor((f + 1) n / k))`; train is every other index except `embargo` periods on each side of the test block. Folds with an empty test or train are skipped.
+
+### oosAggregate
+
+```typescript
+interface OosAggregate {
+  sharpeP10: number; sharpeP50: number; sharpeP90: number; sharpeIqr: number; sharpeStripped: number;
+  consistency: number; returnP10: number; returnP50: number; maxDdP90: number;
+}
+function oosAggregate(windowSharpes: number[], windowReturns?: number[], windowMaxDd?: number[]): OosAggregate
+```
+Linear percentiles over the finite values. `sharpeStripped` is the median after dropping the best window; `consistency` the share of all windows with Sharpe > 0.
+
+### walkForwardDecay
+
+```typescript
+interface WalkForwardDecay { meanDecay: number; medianDecay: number; pctNegative: number; slope: number; rSquared: number }
+function walkForwardDecay(trainMetric: number[], testMetric: number[]): WalkForwardDecay
+```
+Mean and median of the finite `test - train`, the fraction below 0, and the OLS slope and r² of test on train (NaN with fewer than 3 finite pairs or no spread in train). Throws `MetricsError` on a length mismatch.
+
+---
+
 ## Correlation Metrics
 
 ### correlation
@@ -943,6 +1041,13 @@ interface LinearFit { slope: number; intercept: number; rSquared: number }
 function linearRegression(values: number[]): LinearFit
 ```
 Least-squares line through `values` against their index `0, 1, ..., n - 1`. Missing values are skipped but keep their index. Fewer than 2 values gives `{ NaN, NaN, 0 }`; a flat series gives `rSquared = 0`.
+
+### kde
+
+```typescript
+function kde(returns: number[], options?: { points?: number[]; bandwidth?: 'silverman' | number }): { points: number[]; density: number[] }
+```
+Gaussian kernel density `sum(phi((x - r_i) / h)) / (n h)`. Silverman's bandwidth (default) is `0.9 min(sd, IQR / 1.34) n^-0.2`, sd alone when the IQR is 0. The default grid is 512 points from `min - 3h` to `max + 3h`, as R's `density()`. Fewer than 2 returns or a flat series gives NaN density. A bandwidth that is not positive, or not `'silverman'`, throws `MetricsError`.
 
 ---
 
@@ -1119,10 +1224,10 @@ Convert log returns to simple returns: exp(r) - 1.
 ```typescript
 function histogram(
   returns: number[],
-  options?: { bins?: number; density?: boolean }
+  options?: { bins?: number; density?: boolean; range?: [number, number] }
 ): HistogramBin[]
 ```
-Generates a histogram for the distribution of returns. Default bins=50.
+Generates a histogram for the distribution of returns. Default bins=50. With `range: [lo, hi]` the bins span that range (width `(hi - lo) / bins`, 1 when `hi == lo`), values outside fall into the end bins, non-finite values are skipped and every bin is returned; `bins` must be a positive integer and the range finite with `lo <= hi` (else `MetricsError`).
 
 **Dated functions** (`yearlyReturns`, `monthlyReturns`, `weeklyReturns`, `quarterlyReturns`, `distribution`, `periodReturns`, `monthlyReturnsMatrix`, `periodStats`, `trailingReturns`) throw if `returns` and `dates` differ in length, drop NaN returns together with their dates, and sort by date before grouping, so unsorted input gives the same result as sorted input. Each date falls in the period of its UTC calendar day: `new Date('2024-01-31')` is in January in every time zone.
 
@@ -1242,15 +1347,24 @@ Technical indicators on **prices** (not returns). A NaN, zero or negative price 
 ```typescript
 function currentPrice(prices: number[]): number[]
 function sma(prices: number[], period: number): number[]
-function ema(prices: number[], period: number, options?: { adjust?: boolean }): number[]          // adjust default false (recursive form)
-function rsi(prices: number[], period: number, options?: { seed?: 'zero' | 'first_change' }): number[]  // Wilder smoothing, 0-100
+function ema(prices: number[], period: number, options?: { adjust?: boolean; seed?: 'first' | 'sma' }): number[]  // adjust default false (recursive form); seed 'sma' starts from the mean of the first period prices
+function rsi(prices: number[], period: number, options?: { seed?: 'zero' | 'first_change' | 'sma' }): number[]  // Wilder smoothing, 0-100; 'sma' gives the first value at bar period
 function cumulativeReturn(prices: number[], period: number, options?: { percent?: boolean }): number[]
 function windowMaxDrawdown(prices: number[], period: number, options?: { percent?: boolean }): number[]
 function currentDrawdown(prices: number[], period?: number, options?: { percent?: boolean }): number[]  // no period = from all-time high
 function stdDevReturn(prices: number[], period: number, options?: { percent?: boolean; annualize?: boolean; periodsPerYear?: number }): number[]
 function movingAverageReturn(prices: number[], period: number, options?: { percent?: boolean }): number[]
 function trendClarity(prices: number[], period: number): number[]  // R^2 of a line through the window, 0-1; period >= 3; NaN for a flat window
+function bollingerBands(prices: number[], period?: number, k?: number): { middle: number[]; upper: number[]; lower: number[] }  // SMA ± k population std; defaults 20, 2
+function macd(prices: number[], fast?: number, slow?: number, signal?: number): { line: number[]; signal: number[]; histogram: number[] }  // SMA-seeded EMAs; defaults 12, 26, 9
+function ppo(prices: number[], fast?: number, slow?: number, signal?: number): { line: number[]; signal: number[]; histogram: number[] }   // line = (EMA_fast - EMA_slow) / EMA_slow * 100
+function aroon(high: number[], low: number[], period?: number): { up: number[]; down: number[]; oscillator: number[] }  // last period + 1 bars; ties go to the latest bar; default 25
+function momentum13612w(prices: number[], dates: Date[], options?: { percent?: boolean }): number[]  // 12 r1 + 4 r3 + 2 r6 + r12
+function momentum13612u(prices: number[], dates: Date[], options?: { percent?: boolean }): number[]  // mean of r1, r3, r6, r12
+function sma12Momentum(prices: number[], dates: Date[], options?: { percent?: boolean }): number[]   // 13 P0 / sum_{m=0..12} P_m - 1
 ```
+
+For the momentum indicators `r_m = P_0 / P_m - 1`, where `P_m` is the price on the latest date on or before `m` calendar months earlier, by UTC calendar day with the time of day ignored (Mar 31 minus one month is Feb 28/29); NaN while the history is too short. `dates` must be sorted `Date` objects of the prices' length; a null or invalid date throws `MetricsError`, a non-`Date` throws `TypeError`.
 
 ## Stats Functions
 
