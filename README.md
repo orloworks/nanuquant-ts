@@ -49,6 +49,7 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`, `linearRegression`, `kde`
 - **Rolling**: `rollingVolatility`, `rollingSharpe`, `rollingSortino`, `rollingBeta`, `rollingGreeks`, `rollingCagr`, `rollingWinRate`, `rollingMaxDrawdown`, `rollingCalmar`, `rollingPayoffRatio`, `rollingExpectancy`, `worstPeriods`
 - **Timeseries**: `cumulativeReturns`, `yearlyReturns`, `quarterlyReturns`, `monthlyReturns`, `weeklyReturns`, `histogram`, `summaryStats`, `periodReturns`, `periodStats`, `trailingReturns`
+- **Event studies** use custom dates or historical FOMC and Magnificent Seven earnings calendars. [Event calendar API](API.md#event-calendars)
 - **Indicators** (on prices): `currentPrice`, `sma`, `ema`, `rsi`, `cumulativeReturn`, `windowMaxDrawdown`, `currentDrawdown`, `stdDevReturn`, `movingAverageReturn`, `trendClarity`, `bollingerBands`, `macd`, `ppo`, `aroon`, `momentum13612w`, `momentum13612u`, `sma12Momentum`
 
 ### Portfolio Optimization
@@ -107,6 +108,28 @@ ema(prices, 3);          // Exponential moving average
 rsi(prices, 3);          // Wilder RSI, 0 to 100
 currentDrawdown(prices); // How far below the running high, as a positive fraction
 ```
+
+### Earnings and FOMC Event Studies
+
+Compare close-to-close returns around a release with a same-date benchmark. The bundled calendars include FOMC statements from 2006 and Magnificent Seven earnings from 2010 or each issuer’s first public release.
+
+```ts
+import { earningsCalendar, eventStudy } from 'nanuquant-ts';
+
+// Synthetic returns for the sessions around Microsoft's January 2026 release.
+const dates = ['2026-01-27', '2026-01-28', '2026-01-29'].map((day) => new Date(day));
+const returns = [0.002, -0.004, 0.01];
+const benchmark = [0.001, -0.002, 0.004];
+
+const rows = eventStudy(returns, dates, earningsCalendar({ symbols: 'MSFT' }), {
+  benchmark,
+  before: 1,
+  after: 0,
+});
+// The Jan 28 after-close release matches the Jan 29 observation at offset 0.
+```
+
+Use `fomcCalendar()` for policy statements. The bundled snapshot works offline. Use `fetchEventCalendar()` to load the nightly snapshot shared by both libraries. [Event calendar API](API.md#event-calendars)
 
 ### Portfolio Optimization
 

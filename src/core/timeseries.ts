@@ -946,6 +946,13 @@ const DAY_MS = 86400000;
 /** Days since 1970-01-01 of the UTC calendar day of a timestamp (time of day dropped). */
 export const utcDay = (ms: number): number => Math.floor(ms / DAY_MS);
 
+/** Validate a date and get its UTC calendar day. */
+export function calendarDay(date: Date): number {
+  const day = utcDay(date.getTime());
+  if (!Number.isFinite(day)) throw new MetricsError('dates must be valid calendar dates');
+  return day;
+}
+
 /** The UTC day `months` calendar months before y-m-d (m 0-based), clamped to the month's last day. */
 export function minusMonths(y: number, m: number, d: number, months: number): number {
   const total = y * 12 + m - months;

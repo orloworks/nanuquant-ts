@@ -193,6 +193,7 @@ export {
   outliersIqr,
   removeOutliers,
   removeOutliersIqr,
+  winsorize,
   linearRegression,
   kde,
 } from "./core/distribution";
@@ -320,3 +321,25 @@ export { twrWithDiagnostics } from "./returns/twr";
 export type { TwrResult, TwrDiagnostic, SkippedPeriod, SkipReason } from "./returns/twr";
 
 export type { CalendarOptions } from "./core/timeseries";
+
+// Seasonal decomposition, volatility series, and event windows
+export { seasonallyAdjusted, trend, eventStudy } from "./core/datedAnalysis";
+export type {
+  SeasonalFrequency,
+  SeasonalModel,
+  SeasonalOptions,
+  EventStudyOptions,
+  EventStudyRow,
+  CalendarEventStudyRow,
+} from "./core/datedAnalysis";
+export { exponentialVolatility, exponentialSpreadVolatility } from "./core/exponentialVolatility";
+export type { ExponentialVolatilityOptions } from "./core/exponentialVolatility";
+
+export { fomcCalendar, earningsCalendar, fetchEventCalendar } from "./core/eventCalendars";
+export type {
+  CalendarEvent,
+  CalendarRange,
+  EarningsCalendarOptions,
+  FetchEventCalendarOptions,
+  EventCalendar,
+} from "./core/eventCalendars";

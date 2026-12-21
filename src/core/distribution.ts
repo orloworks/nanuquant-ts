@@ -467,3 +467,20 @@ function linspace(start: number, stop: number, num: number): number[] {
   out[num - 1] = stop;
   return out;
 }
+
+/**
+ * Clip to the full-sample mean plus or minus limit sample standard deviations.
+ * Adapted from gs-quant (see NOTICE). Keeps row count, order, and NaN values.
+ */
+export function winsorize(values: number[], limit = 2.5): number[] {
+  if (!Number.isFinite(limit) || limit < 0) {
+    throw new MetricsError('limit must be non-negative and finite');
+  }
+  const sample = validateReturns(values, { allowEmpty: true });
+  if (!sample.every(Number.isFinite)) throw new MetricsError('values must be finite or missing');
+  if (sample.length < 2) return values.slice();
+
+  const center = mean(sample);
+  const width = limit * std(sample);
+  return values.map((value) => Math.max(center - width, Math.min(center + width, value)));
+}

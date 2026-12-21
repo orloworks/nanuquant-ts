@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.2.0 - 2026-12-21
+
+- Added seasonal adjustment and trend with additive and multiplicative models,
+  explicit periods, and date-based period inference.
+- Added row-preserving winsorization and annualized exponential volatility for
+  price returns and spread changes.
+- Added benchmark-relative event studies with cumulative abnormal returns, custom
+  events, and after-close alignment for daily observations.
+- Bundled FOMC statements from 2006 and Magnificent Seven earnings from 2010 or
+  their first public releases. `fetchEventCalendar` reads the nightly snapshot
+  published by the Python repository. Bundled calendars work offline.
+
 ## 3.1.0 - 2026-12-19
 
 - Ported the allocation tilts, cash-aware HRP, cash overlay and backtests, volatility frontier, and walk-forward allocator from Trade Conductor. Added deterministic plateau sampling, drawdown limits, and per-point errors.

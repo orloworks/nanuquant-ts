@@ -1,6 +1,6 @@
 {
   "name": "nanuquant-ts",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Zero-dependency TypeScript library for quantitative finance metrics, portfolio optimization, and risk analysis",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
@@ -16,6 +16,8 @@
     "dist",
     "README.md",
     "LICENSE",
+    "LICENSE-gs-quant",
+    "NOTICE",
     "CHANGELOG.md",
     "API.md"
   ],

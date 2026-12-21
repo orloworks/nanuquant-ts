@@ -21,6 +21,8 @@ Complete API reference for all exported functions, types, and classes.
 - [Distribution Metrics](#distribution-metrics)
 - [Rolling Metrics](#rolling-metrics)
 - [Timeseries Functions](#timeseries-functions)
+- [Seasonal Adjustment, Exponential Volatility, and Event Studies](#seasonal-adjustment-exponential-volatility-and-event-studies)
+  - [Event Calendars](#event-calendars)
 - [Indicators](#indicators)
 - [Stats Functions](#stats-functions)
 - [Transfer-Adjusted Returns](#transfer-adjusted-returns)
@@ -2010,3 +2012,67 @@ Weights are used as given (not renormalised; shorts count by their square). `tur
 function churn(weights: number[][], assetReturns: number[][]): number[]
 ```
 One-way turnover per period between the target weights and the weights the previous period's targets drifted to, cash included. Rows are periods, columns assets; `weights[t]` are the weights held over period `t + 1` and `assetReturns[t]` the returns of period `t`. Period `t` is `0.5 * (sum_i |w_t,i - d_t,i| + |c_t - c^d_t|)` with drifted weights `d_t,i = w_{t-1,i} (1 + r_t,i) / (1 + sum_j w_{t-1,j} r_t,j)` and cash `1 - sum(w)`. Period 0 is 0 (NaN if its weights are missing); a period whose own or previous weights, or returns, are not all finite, or whose portfolio value falls to 0 or below, is NaN. Shapes that differ throw `MetricsError`.
+
+## Seasonal adjustment, exponential volatility, and event studies
+
+These functions are available in both NanuQuant libraries.
+
+| TypeScript | Python | Calculation |
+|---|---|---|
+| `seasonallyAdjusted` | `seasonally_adjusted` | Removes the repeating seasonal component |
+| `trend` | `trend` | Centered moving-average trend |
+| `winsorize` | `winsorize` | Clips at the sample mean ± a multiple of the sample standard deviation |
+| `exponentialVolatility` | `exponential_volatility` | Annualized sample volatility of simple price returns, in percent |
+| `exponentialSpreadVolatility` | `exponential_spread_volatility` | Annualized sample volatility of consecutive spread changes, in the original spread units |
+| `eventStudy` | `event_study` | Abnormal returns and their cumulative sum in observation windows around events |
+
+```ts
+seasonallyAdjusted(monthlySales, { dates: monthDates, frequency: 'year', method: 'multiplicative' });
+trend(monthlySales, { period: 12 });
+winsorize(returns, 2.5);
+exponentialVolatility(prices, { beta: 0.75, periodsPerYear: 252 });
+exponentialSpreadVolatility(spreads);
+eventStudy(returns, dates, announcementDates, { benchmark: benchmarkReturns, before: 5, after: 10 });
+```
+
+- **Seasonal decomposition** uses a centered moving average with half-weighted endpoints for even periods. It requires finite data and at least two full cycles. The multiplicative model requires positive values. Both functions return `NaN` at the edges and use future observations. Supply a period of at least two observations or pass dates and a cycle frequency. Dates must be strictly increasing on the UTC calendar. Inference supports daily and weekday data (weekly cycles of 7 and 5), weekly observations (month/quarter/year cycles of 4/13/52), monthly observations (quarter/year cycles of 3/12), and quarterly observations (year cycles of 4). Daily grids use 30/91/365 for month/quarter/year cycles. Daily gaps of up to seven days between observations are forward-filled for inference. Output positions always follow the original rows.
+- **Winsorization** uses the full sample and preserves order, length, and missing positions. Fewer than two observations leave values unchanged.
+- **Exponential volatility** defaults to `beta: 0.75` and `periodsPerYear: 252`. Both functions use recursive weights and a sample variance correction. Missing levels leave a gap in the changes, age the weights, and carry the last estimate. Price volatility treats non-positive prices as missing. Two valid changes are required for the first estimate, and `beta: 0` leaves it undefined.
+- **Event windows** count observations before and after the nearest in-range UTC date for plain date inputs (14 each by default). Ties use the earlier observation, windows clip at the data boundaries, and duplicate event days are combined. The benchmark is optional and defaults to zero expected return. Results contain `eventDate`, `matchedDate`, `date`, `offset`, `abnormalReturn`, and `cumulativeAbnormalReturn`. The cumulative sum starts at the first row of each window and becomes `NaN` for the rest of that window after any missing return.
+
+### Event calendars
+
+`fomcCalendar()` includes published Federal Reserve policy statements from 2006 onward. Multi-day meetings use the statement date. Historical statements without a published time use same-day alignment. [Federal Reserve historical archive](https://www.federalreserve.gov/monetarypolicy/fomc_historical_year.htm)
+
+`earningsCalendar()` covers the Magnificent Seven from 2010 or their first public releases. Pass `AAPL`, `AMZN`, `GOOGL`, `META`, `MSFT`, `NVDA`, or `TSLA`. `GOOG` resolves to Alphabet's `GOOGL` calendar. Both calendars accept inclusive `start` and `end` bounds. Earnings history matches quarterly filings with their SEC results releases. Issuer releases supply dates where the filing time differs. For other SEC-derived rows, the acceptance time in U.S. Eastern time is used as a proxy for release timing. [SEC EDGAR Submissions API](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)
+
+```ts
+import { earningsCalendar, eventStudy, fetchEventCalendar, fomcCalendar } from 'nanuquant-ts';
+
+const fed = eventStudy(returns, dates, fomcCalendar(), { before: 2, after: 5 });
+const earnings = eventStudy(returns, dates, earningsCalendar({ symbols: ['AAPL', 'NVDA'] }), {
+  benchmark: benchmarkReturns,
+  before: 2,
+  after: 5,
+});
+
+const custom = eventStudy(returns, dates, {
+  events: [{ date: new Date('2026-11-02'), label: 'Earnings release', symbol: 'AAPL', afterClose: true }],
+});
+```
+
+Calendar studies use daily close-to-close observations. Encode the market's release day as a UTC calendar date. Day zero is the first observation on or after the release day, or strictly after it for an after-close release. An event outside the observation range or without an eligible observation is skipped. Separate events on the same date keep separate windows. Passing plain dates continues to use nearest-date matching.
+
+Supply one close-to-close return per date, in strictly increasing date order. Align the optional `benchmark` series to the same dates before calling the study. Abnormal return is the input return minus the benchmark return. `cumulativeAbnormalReturn` adds those differences from the first observation in each window. Set `before: 0` to start the cumulative calculation at day zero. A missing input or benchmark return leaves the rest of that window’s cumulative return as `NaN`.
+
+Calendar rows also contain `eventLabel`, `eventSymbol`, `eventAfterClose`, and `eventSourceUrl`. Use an `EventCalendar` with your own records for other tickers or markets.
+
+The bundled calendar works offline. The Python repository publishes the shared snapshot from a workflow scheduled at 11:19 UTC each day. Fetch it once per analysis and pass it to either selector to use the latest published calendar without upgrading the package.
+
+```ts
+const snapshot = await fetchEventCalendar();
+const latestBigTech = earningsCalendar({ symbols: ['AMZN', 'GOOGL', 'META'], snapshot });
+const latestFed = fomcCalendar({ snapshot });
+```
+
+The feed tracks confirmed releases. Earnings can arrive with a delay from EDGAR and the refresh schedule. If the fetch fails, `fetchEventCalendar()` raises an error. For a repeatable backtest, use the bundled snapshot or keep the exact snapshot used for the analysis.
