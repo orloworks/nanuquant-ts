@@ -355,3 +355,14 @@ export { sharpeDecision, oosSharpeDecisions } from './core/decisions';
 export type { SharpeDecision, SharpeDecisionOptions, OosSharpeDecisions } from './core/decisions';
 export { counterexampleSearch } from './core/search';
 export type { CounterexampleOptions, CounterexampleResult } from './core/search';
+
+export { strategyFragilityReport } from './core/fragilityReport';
+export type {
+  FragilityScenario, PositionSummary, StrategyFragilityOptions, StrategyFragilityReport,
+  StrategyPositions, TradingActivity,
+} from './core/fragilityReport';
+
+export { strategyReplay } from './core/strategyReplay';
+export type {
+  ExecutionScenario, ReplayBar, ReplayComparison, ReplayRun, ReplayState, StrategyReplay, StrategyReplayOptions,
+} from './core/strategyReplay';

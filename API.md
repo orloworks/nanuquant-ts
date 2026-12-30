@@ -14,6 +14,8 @@ Complete API reference for all exported functions, types, and classes.
 - [Performance Metrics](#performance-metrics)
 - [Trading Metrics](#trading-metrics)
 - [Sharpe Robustness](#sharpe-robustness)
+- [Strategy-aware replay](#strategy-aware-replay)
+- [Strategy Fragility Report](#strategy-fragility-report)
 - [Tail Profile and Fragility](#tail-profile-and-fragility)
 - [Out-of-Sample Evaluation](#out-of-sample-evaluation)
 - [Resampling](#resampling)
@@ -856,6 +858,177 @@ function benjaminiHochberg(pValues: number[]): number[]
 Benjamini-Hochberg adjusted p-values (false discovery rate), in input order, capped at 1. A NaN stays NaN at its position and is left out of the family. A p-value outside `[0, 1]` throws `MetricsError`.
 
 ---
+
+## Strategy-aware replay
+
+Use `strategyReplay` when a trading algorithm responds to fills, exposure,
+equity or its own prior decisions. For observed net returns or precomputed
+targets, see the [Strategy Fragility Report](#strategy-fragility-report).
+
+```ts
+import { strategyReplay, type ReplayState } from 'nanuquant-ts';
+
+function makeStrategy() {
+  let stopped = false;
+  return (state: ReplayState) => {
+    stopped ||= state.drawdown <= -0.04;
+    return stopped ? [0, 0] : [0.5, -0.5];
+  };
+}
+
+const moves = [
+  [-0.06, 0.04], [0.08, -0.04], [0.02, -0.02], [-0.01, 0.03], [0.04, 0.02],
+];
+const result = strategyReplay(moves, makeStrategy, {
+  horizons: [1, 2], initialEquity: 1000, trace: true,
+  scenarios: [
+    { name: 'late', delayBars: 1 },
+    { name: 'thin', fillFraction: 0.5, extraCostBps: 2 },
+  ],
+});
+const late = result.scenarios[0];
+console.log(late.fixed.totalReturn, late.replayed.risk.totalReturn, late.firstChangedBar);
+```
+
+The baseline loses 5% in the first bar and stops. The delayed strategy misses
+that loss, stays active and changes its first decision at index 1. Keep
+mutable strategy state in the factory. Each run gets a fresh synchronous
+callback.
+
+### Bar timing and units
+
+1. Supply rectangular simple returns as `[bar][asset]` in chronological
+   order. Horizons count bars. Defaults are 95% confidence, unit equity,
+   zero fees and zero borrow. The baseline starts flat.
+2. Before trading, the callback sees its `bar`, `equity`, `peakEquity`,
+   signed `drawdown`, drifted `weights` and `previous` (initially `null`).
+   The last completed bar includes `previous.assetReturns`. Keep external
+   features aligned to the decision time.
+3. Return signed target weights in asset order. A zero vector requests
+   liquidation. Returning `null` sends no order and leaves earlier decisions
+   in the queue. The default scenario delays each target one bar. Pass
+   `scenarios: []` for the baseline alone.
+4. After the decision, execute any target due now against current NAV. Each
+   leg fills `fillFraction` of the required change from its drifted holding.
+   Use a scalar in [0, 1] or a matching matrix indexed by **execution bar**
+   and asset. The remainder expires. Apply `costBps + extraCostBps` to
+   realized absolute trades and `shortBorrowBpsPerBar` to short exposure.
+   Then apply the market move and update the account. Idle cash earns zero.
+   No forced exit or orders beyond the sample are executed.
+
+### Reading a run
+
+Each scenario compares the original submissions under changed execution
+(`fixed`) with the strategy's new decisions (`replayed`). `firstChangedBar`
+and `changedDecisions` count changed submissions, including a change between
+no order and a target. `feedbackReturnDelta` is rerun minus fixed compounded
+return. A hypothetical ruin stops that path at `risk.ruinBar` and leaves its
+full-path statistics and the delta unavailable. Baseline insolvency raises
+an error because later control decisions would be missing.
+
+Baseline and rerun paths expose `positions`, `netReturns`, `tradedNotional`,
+`totalTradedNotional` and `risk`. Set `trace: true` to retain all `bars`.
+Each record distinguishes today's submission (`target`) from `dueTarget`
+and its decision index (`sourceBar`). Signed `fills`, post-fill `held`,
+execution cost and borrow cost are fractions of opening NAV. Equity is the
+closing account value. The previous completed record is available to the
+strategy even with tracing off.
+
+## Strategy Fragility Report
+
+`strategyFragilityReport(strategy, options)` accepts either a net account
+return per bar or signed weights and asset returns. It returns a
+`StrategyFragilityReport`. Use one frequency and chronological, aligned bars.
+Intraday bars stay intraday. Keep flat and zero-return bars. Missing values,
+nonfinite inputs and an insolvent baseline raise errors.
+
+### Net returns with measured turnover
+
+```ts
+import { strategyFragilityReport } from 'nanuquant-ts';
+
+const realized = strategyFragilityReport([0.002, -0.001, 0.002, 0, -0.002], {
+  horizons: [1, 2], tradedNotional: [2, 3, 1, 4, 0], extraCostBps: 2,
+});
+console.log(realized.trading?.breakEvenExtraBps, realized.trading?.atExtraCost.totalReturn);
+```
+
+Supply decimal net returns after all existing costs. Each `tradedNotional`
+entry is the sum of absolute fills divided by opening NAV. Count a $50,000
+buy and $50,000 sale on $100,000 equity as 1.0 even when the bar ends flat.
+Omitted turnover leaves `trading` null. Net returns leave `positions` and
+`delayed` null.
+
+For `runRebalanceBacktest`, convert its pre-cost returns and end-of-day
+half-turnover events before calling. Align the absolute day indices to
+the measured window and scale close trades to opening equity.
+
+```ts
+import type { RebalanceBacktestResult } from 'nanuquant-ts';
+
+function fromBacktest(bt: RebalanceBacktestResult) {
+  const net = bt.portfolioReturns.slice();
+  const tradedNotional = net.map(() => 0);
+  for (const event of bt.rebalanceEvents) {
+    const i = event.day - bt.warmUpDays;
+    if (i < 0) continue;
+    const beforeCost = 1 + net[i];
+    tradedNotional[i] = 2 * event.turnover * beforeCost;
+    net[i] = beforeCost * (1 - event.cost) - 1;
+  }
+  return strategyFragilityReport(net, { horizons: [1], tradedNotional });
+}
+```
+
+### Signed targets that rebalance every bar
+
+```ts
+const report = strategyFragilityReport({
+  weights: [[1, -1], [-1, 1], [0, 0], [0.5, -0.5]],
+  assetReturns: [[0.02, 0.01], [0.015, 0.01], [-0.03, 0.02], [0.01, -0.01]],
+  costBps: 5, shortBorrowBpsPerBar: 0.1,
+}, {
+  horizons: [1, 3], confidence: 0.95, removeBest: 1,
+  stressReturns: [-0.08, 0.01, -0.05, 0.02], lossBudget: 0.04,
+});
+console.log(report.positions, report.baseline.totalReturn, report.delayed?.totalReturn);
+```
+
+Both matrices are **[bar][asset]** in identical asset order. Row `t` holds
+signed fractions of opening NAV effective for return `t`. Shift close-based
+signals to the first executable bar. Weights stay unnormalized, so +1/−1
+gives gross exposure 2 and net exposure 0. Use realized fills for round
+trips inside a bar.
+
+- The book starts flat, pays for entry and has no forced exit. Rebalance
+  against the previous risky holdings marked to market and divided by
+  current NAV. Fees apply to absolute trades across all assets. Short
+  carry applies to each bar's positive short exposure. Idle cash earns zero.
+- `netReturns` holds the supplied or modeled baseline. `positions` counts
+  active bars, simultaneous long/short bars and direct per-asset flips.
+  Signed long and short contributions less fees and borrow reconcile to
+  the sum of bar returns. `baseline.totalReturn` compounds the returns.
+- `delayed` starts flat then holds the previous bar's targets, recomputing
+  trades, fees and borrow. The final target falls outside the sample. This
+  keeps signals and market prices fixed.
+- `trading.atExtraCost` subtracts `extraCostBps / 10000` times each bar's
+  fixed turnover (default 1 bp). `breakEvenExtraBps` estimates the added cost
+  that erases compounded profit. It is zero for an unprofitable path with
+  turnover and null for zero turnover.
+- `bestBars` ranks up to `removeBest` positive bars (default 1), earliest
+  first on ties. `withoutBest` sets those net returns to zero in place.
+  Each scenario reports drawdown, longest underwater run and overlapping
+  horizon losses with expected shortfall. Indices start at zero. A
+  hypothetical loss of 100% or more sets `ruinBar` and leaves full-path
+  statistics unavailable.
+- Supply both `stressReturns` and `lossBudget` to get `reverseStress` at
+  every horizon. Use another net strategy path at the same frequency.
+  Each interval describes hypothetical mixture weights reaching the ES budget.
+- On daily data, opt into `dailySearchBudget: 5` for a separate P&L
+  reordering test. It delays the first recovery of a longest underwater
+  stretch when the full budget fits and otherwise uses the largest gain.
+  It requires a finite default daily profile. Check `dailySearch.status` and
+  `comparison` for longer spells that preserve all 24 headline metrics.
 
 ## Tail Profile and Fragility
 

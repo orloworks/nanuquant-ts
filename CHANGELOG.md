@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Added `strategyReplay` for strategies that react to their own equity,
+  trades and past market data. Compare reruns with fixed decisions under
+  delayed fills, leg-specific partial fills and higher execution costs.
+- Added `strategyFragilityReport` for signed, rebalanced strategies and
+  realized net returns. Test fill costs, execution delay, winning bars,
+  drawdown duration and historical loss budgets across horizons.
 - Added a [source-only scenario experiment](experiments/README.md) to replay
   model proposals and compare them with bounded search under shared limits.
 - Added `counterexampleSearch` to find longer underwater spells by delaying

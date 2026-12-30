@@ -48,6 +48,12 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Out-of-sample**: `iota`, `detectDistribution`, `persistenceRating`, `iotaConfidenceInterval`, `walkForwardWindows`, `purgedKfold`, `oosAggregate`, `walkForwardDecay`
 - **[Offline scenario exploration](experiments/README.md)** verifies model
   proposals and compares their results with bounded search.
+- **[Strategy-aware replay](API.md#strategy-aware-replay)** runs the trading
+  algorithm again after execution changes. Compare its decisions with the
+  original ones under the same delay, trading fees and partial fills.
+- **[Strategy Fragility Report](API.md#strategy-fragility-report)** tests signed
+  targets or realized returns and fills. Use `strategyFragilityReport` to
+  estimate break-even costs, replay a one-bar delay and compare tail losses.
 - **[Bounded search](API.md#counterexamplesearch)** finds a delayed return
   that lengthens time underwater while preserving the 24 daily metrics
   within tolerance. Replay the winning order to inspect the difference.
