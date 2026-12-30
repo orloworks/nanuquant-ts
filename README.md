@@ -46,6 +46,19 @@ All returns are decimal fractions: `0.01` = 1%.
 - **Significance**: `neweyWestTTest` (mean return > 0, autocorrelation-robust), `benjaminiHochberg` (false discovery rate)
 - **Robustness**: `tailProfile` (how much of the edge sits in the extreme days), `fragility`, `fragilityBand`
 - **Out-of-sample**: `iota`, `detectDistribution`, `persistenceRating`, `iotaConfidenceInterval`, `walkForwardWindows`, `purgedKfold`, `oosAggregate`, `walkForwardDecay`
+- **[Offline scenario exploration](experiments/README.md)** verifies model
+  proposals and compares their results with bounded search.
+- **[Bounded search](API.md#counterexamplesearch)** finds a delayed return
+  that lengthens time underwater while preserving the 24 daily metrics
+  within tolerance. Replay the winning order to inspect the difference.
+- **Exact Sharpe decisions** handle strict and inclusive cutoffs and count
+  passing out-of-sample windows. See [sharpeDecision](API.md#sharpedecision).
+- **Reverse stress testing** finds the range of historical mixtures that reach
+  a loss budget. See [reverseStressTest](API.md#reversestresstest).
+- **Holding-period risk** estimates expected shortfall across overlapping windows
+  with fractional tail weights. See [horizonRisk](API.md#horizonrisk).
+- **Path replay** compares 24 daily metrics and recovery times under a supplied
+  permutation. See the [delayed rebound example](API.md#pathsensitivity).
 - **Resampling** (seeded, same draws as the Python port): `optimalBlockLength`, `bootstrapMeanDifference`, `sliceGrowthBootstrap`, `pathPermutationDrawdown`, `realityCheck`, `spaTest`, `romanoWolf`, `monteCarlo`, `monteCarloCalibration`
 - **Correlation**: `correlation`, `covariance`, `downsideCorrelation`, `upsideCorrelation`, `rollingCorrelation`, `drawdownCorrelation`
 - **Distribution**: `skewness`, `kurtosis`, `geometricMean`, `outliers`, `linearRegression`, `kde`

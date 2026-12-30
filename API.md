@@ -997,6 +997,242 @@ function sliceGrowthBootstrap(
 ```
 Bootstrap over walk-forward slices: `growths` are each slice's annualised growth (above -1), `lengths` its whole number of periods. The statistic is the length-weighted mean log growth; `growth` is its `expm1`. Slices are drawn with replacement, the p-value tests `H0: chained growth <= 0`. Defaults: 2000 resamples, confidence 0.95. Needs at least 2 slices.
 
+### Offline scenario exploration
+
+The [source experiment](experiments/README.md) replays a saved batch of
+model proposals under the same candidate and displacement limits as bounded
+search. It records the original series, fingerprint, orders, explanations
+and verified daily and holding-period changes. It runs outside the package.
+
+### counterexampleSearch
+
+Find a later placement of one return that preserves all 24 daily metrics
+within replay tolerance and strictly increases the longest underwater spell.
+
+```typescript
+import { counterexampleSearch, pathSensitivity } from 'nanuquant-ts';
+
+const returns = [
+  ...Array(12).fill([-0.001, 0.0011]).flat(),
+  -0.03, 0.032,
+  ...Array(113).fill([0.0011, -0.001]).flat(),
+];
+const result = counterexampleSearch(returns, { horizons: [10], maxCandidates: 200 });
+console.log(result.move, result.complete); // [25, 225] false
+console.log(result.eligible, result.attempts, result.accepted); // 226 200 200
+if (result.order) {
+  const replay = pathSensitivity(returns, result.order, { horizons: [10] });
+  console.log(replay.after.longestUnderwater, replay.changedMetrics); // 201 []
+}
+```
+
+`counterexampleSearch(returns: number[], options: CounterexampleOptions): CounterexampleResult`
+
+Supply a positive safe integer `maxCandidates`, distinct valid `horizons`
+and returns meeting the [replay requirements](#pathsensitivity). By default
+the search selects the earliest largest positive return. An explicit
+`moveIndex` selects any zero-based source. Try each later final index in
+ascending order while keeping all other observations in relative order.
+The earliest destination wins ties. The horizons and optional `confidence`
+(default 0.95) describe the winner only.
+
+The result records `moveIndex`, `maxCandidates`, the number of `eligible`
+destinations, `attempts` and `accepted`. The accepted count includes every
+matching profile, even when the spell is shorter or tied. `complete` means
+every later destination for the selected source was tried.
+
+- `found` returns the best improvement tried, even with partial coverage.
+  Inspect `move` (source, destination), `order` and the full replay in `comparison`.
+- `budget_exhausted` means no improvement yet and more destinations remain.
+- `no_match` means no improvement across all later destinations for this
+  source, including when the source was already last.
+
+Without a winner, `move`, `order` and `comparison` are `null`.
+
+### sharpeDecision
+
+Compare annualized Sharpe directly to a finite threshold. The default rule
+requires strictly positive Sharpe. For example, a single positive return
+and 251 zeros have Sharpe exactly 1.
+
+```ts
+import { sharpeDecision, oosSharpeDecisions } from 'nanuquant-ts';
+
+const unit = [...Array(251).fill(0), 1 / 32];
+const strict = sharpeDecision(unit, { threshold: 1 });
+const inclusive = sharpeDecision(unit, { threshold: 1, comparison: 'gte' });
+console.log(strict.relation, strict.passed, inclusive.passed); // 0 false true
+```
+
+`sharpeDecision(returns: number[], options?: SharpeDecisionOptions): SharpeDecision`
+requires two or more finite returns. Gaps and infinities are errors. The
+options are `threshold` (default 0) and `comparison` (default `'gt'`).
+
+| Field | Meaning |
+| --- | --- |
+| `relation` | −1 below the threshold, 0 equal, 1 above |
+| `passed` | `'gt'` accepts 1. `'gte'` accepts 0 and 1. |
+| `reason` | `'zero_variance'` for a constant series, with `relation` and `passed` both `null`. Otherwise `null`. |
+| `observations`, `threshold`, `comparison` | Sample size and requested rule |
+| `riskFreeRate`, `periodsPerYear`, `ddof` | Fixed values 0, 252 and 1, independent of global settings |
+| `method` | `exact_sum` at zero, `exact_moments` at other thresholds, `constant` at zero variance. Blood packages can also return `blood_sum`. |
+
+The calculation uses the exact binary64 inputs. At zero it needs only the
+sign of their sum. At other thresholds it compares signs and then squared
+magnitudes with integer arithmetic, reversing the order for two negatives.
+All returned fields are JSON-compatible. The existing `sharpe` metric and
+reports keep their current behavior.
+
+### oosSharpeDecisions
+
+`oosSharpeDecisions(windows: readonly number[][], options?: SharpeDecisionOptions): OosSharpeDecisions`
+applies the same rule to a nonempty list of out-of-sample return windows.
+The result contains `decisions` in input order, `total`, `passedCount`,
+`undefinedCount` and `consistency = passedCount / total`. Constant windows
+remain in the denominator. A malformed window raises an error.
+
+```ts
+const balanced = Array(22).fill([-0.01, -0.01, -0.01, 0.01, 0.01, 0.01]).flat();
+const windows = [balanced, unit, unit.map(x => -x), [0, 0]];
+const counts = oosSharpeDecisions(windows);
+console.log(counts.passedCount, counts.undefinedCount, counts.consistency); // 1 1 0.25
+console.log(oosSharpeDecisions(windows, { comparison: 'gte' }).passedCount); // 2
+```
+
+`oosAggregate` still summarizes precomputed ratios. Use raw windows when a
+rounding difference could change the pass count.
+
+### reverseStressTest
+
+Find every mixture of two return histories whose expected shortfall (ES)
+meets or exceeds a loss budget.
+
+```ts
+import { reverseStressTest } from 'nanuquant-ts';
+
+const result = reverseStressTest([-0.04], [-0.10, ...Array(24).fill(0)], {
+  horizon: 1, lossBudget: 0.085, confidence: 0.95,
+});
+console.log(result.interval?.map(w => (100 * w).toFixed(2))); // ['93.75', '99.31']
+```
+
+On their own, the histories have ES of 4% and about 8%. The worst 5%
+of a mixture can include the 10% shock and some 4% losses. Only the
+interior interval shown above reaches 8.5%.
+
+`reverseStressTest(baseline: number[], stress: number[], options: ReverseStressOptions): ReverseStressResult`
+forms [holding-period windows](#horizonrisk) separately in each chronological
+return history. Each needs a complete window. Supply a positive integer
+`horizon`, a finite nonnegative `lossBudget` and optionally `confidence`
+strictly between 0 and 1 (default 0.95). The stress windows share mass
+`w` equally and baseline windows share `1 - w` equally. This is a hypothetical
+mix of scenarios. It does not estimate how often a crisis occurs.
+
+| Result field | Meaning |
+| --- | --- |
+| `horizon`, `lossBudget`, `confidence` | Inputs in observations and decimal fractions |
+| `baselineWindows`, `stressWindows`, `baselineSkipped`, `stressSkipped` | Complete and skipped overlapping windows in each history |
+| `baselineEs`, `stressEs` | ES of each history alone, positive for losses |
+| `interval`, `firstWeight` | Inclusive bounds and lower bound. Both are `null` if no weight qualifies. `[0, 1]` covers all weights. |
+| `offsets`, `offsetRange` | Optional `StressOffset` rows and min/max of their available first weights. The range is `null` if there are none. |
+
+Enable `offsets: true` to measure sensitivity to the alignment of
+non-overlapping windows. Row `i` uses original starts `i, i + horizon, …`
+in both histories, preserving gaps. Check each row's counts alongside
+its estimates. When either group has no complete window, the row has
+`reason: 'no_complete_windows'` and null estimates. A valid row with no
+qualifying weights has `reason: null`.
+
+The interval calculation compares exact ratios for the binary64 window
+losses, confidence and budget. It rounds the bounds for output. The
+separate ES summaries use the standard holding-period calculation.
+Rounded ES values alone can be ambiguous at a boundary.
+
+### horizonRisk
+
+Estimate empirical expected shortfall for overlapping holding periods.
+
+```typescript
+import { horizonRisk } from 'nanuquant-ts';
+
+const [two, daily] = horizonRisk([0.01, NaN, -0.25, 0.125, -0.125], {
+  horizons: [2, 1], confidence: 0.95,
+});
+console.log(two.validWindows, two.skippedWindows); // 2 2
+console.log(two.worstStart, two.worstEnd);         // 2 4
+console.log(two.expectedShortfall);               // 0.15625
+```
+
+`horizonRisk(returns: number[], options: HorizonRiskOptions): HorizonRisk[]`
+preserves the order of distinct positive integer horizons. Confidence defaults
+to 0.95 and must lie strictly between 0 and 1. Windows containing NaN are
+skipped in place. A return of −1 means total loss. Infinities, values below
+−1 and unrepresentable products raise `MetricsError`. Any requested horizon
+without a valid window raises `InsufficientDataError`.
+
+| Fields | Meaning |
+| --- | --- |
+| `horizon`, `confidence` | Holding period in observations and tail confidence |
+| `validWindows`, `skippedWindows` | Complete windows and windows crossing gaps |
+| `expectedShortfall`, `cutoffLoss` | Mean tail loss and least severe included loss |
+| `tailMass`, `tailCount` | Probability `1 - confidence` and equivalent number of windows, including fractional weight |
+| `worstLoss`, `worstStart`, `worstEnd` | Largest loss and earliest zero-based half-open bounds in the supplied array |
+
+Use `-r` for one period and `1 - product(1 + r)` otherwise. Gains have negative
+loss. At 95% confidence, 243 valid windows contribute 12 full losses plus 15%
+of the next loss. Ties share the required fraction proportionally. Overlapping
+windows can contain the same shock. Existing daily CVaR functions are unchanged.
+
+### pathSensitivity
+
+Replay one hypothetical ordering of the same observations. Move a rebound
+from position 25 to final position 225 and compare recovery times.
+
+```typescript
+import { pathSensitivity } from 'nanuquant-ts';
+
+const returns = [
+  ...Array(12).fill([-0.001, 0.0011]).flat(),
+  -0.03, 0.032,
+  ...Array(113).fill([0.0011, -0.001]).flat(),
+];
+const order = returns.map((_, i) => i);
+const [rebound] = order.splice(25, 1);
+order.splice(225, 0, rebound);
+const result = pathSensitivity(returns, order, { horizons: [10] });
+console.log(result.before.horizons[0].expectedShortfall); // ~0.00189580
+console.log(result.after.horizons[0].expectedShortfall);  // ~0.02340942
+console.log(result.changedMetrics);                   // []
+console.log(result.before.deepest?.recoveryPeriods);  // 1
+console.log(result.after.deepest?.recoveryPeriods);   // 201
+```
+
+`pathSensitivity(returns: number[], order: readonly number[], options?: HorizonRiskOptions): PathSensitivity`
+takes a complete zero-based permutation. Position `j` takes
+`returns[order[j]]`. Neither array changes. Supply at least four finite simple
+returns above −1, without gaps. Use 252 periods per year, zero risk-free rate
+and sample deviation. The profile uses 95% VaR confidence. Incompatible
+settings, unresolvable wealth or nonfinite metrics raise `MetricsError`.
+An all-gain series, for instance, has infinite profit factor. You can use
+`drawdownDetails` for its episodes.
+
+Each of `before` and `after` contains 24 daily `metrics`, `longestUnderwater`
+and `deepest`. The latter is a `PathEpisode` when a drawdown exists. It has
+signed `depth`, `peakIndex`, `troughIndex`, `recoveryIndex`, `recoveryPeriods`
+and `open`. Choose the earliest deepest trough and the last preceding peak.
+Indices belong to the respective path. A null peak index represents starting
+wealth of 1. Count observations from the trough to the first recovery at or
+above the peak. An open episode has null recovery index and duration.
+The longest strictly underwater run includes any unfinished run.
+
+Each summary has a `horizons` array, empty unless requested. Optional
+`confidence` applies only to those rows. Bounds belong to the respective path.
+
+`deltas` holds each daily after-minus-before difference. `changedMetrics` lists
+fields in profile order where the absolute difference exceeds
+`1e-12 + 1e-9 * Math.abs(before)`. This is a scenario comparison with no
+probability assigned to the new ordering.
+
 ### pathPermutationDrawdown
 
 ```typescript

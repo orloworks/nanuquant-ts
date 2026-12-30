@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Added a [source-only scenario experiment](experiments/README.md) to replay
+  model proposals and compare them with bounded search under shared limits.
+- Added `counterexampleSearch` to find longer underwater spells by delaying
+  one return within a budget. It checks all 24 daily metrics and returns
+  search counts, the winning permutation and a verified replay.
+- Added `sharpeDecision` for exact zero-rate Sharpe comparisons and
+  `oosSharpeDecisions` for counting passes and undefined windows from returns.
+- Added `reverseStressTest(baseline, stress, { horizon: 10, lossBudget: 0.05 })`
+  to find all mixture weights where expected shortfall reaches the budget.
+  Set `offsets: true` to check non-overlapping windows.
+- Added `horizonRisk(returns, { horizons: [1, 5, 10, 21] })` for empirical
+  expected shortfall with fractional cutoff weights and original window positions.
+  Pass the options to `pathSensitivity` for rows before and after replay.
+- Added `pathSensitivity(returns, order)` to compare the 24 daily metrics, deepest
+  drawdown and longest underwater run before and after a supplied reordering.
+
 ## 3.2.0 - 2026-12-21
 
 - Added seasonal adjustment and trend with additive and multiplicative models,

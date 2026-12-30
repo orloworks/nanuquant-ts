@@ -343,3 +343,15 @@ export type {
   FetchEventCalendarOptions,
   EventCalendar,
 } from "./core/eventCalendars";
+
+export { horizonRisk } from './core/horizon';
+export type { HorizonRisk, HorizonRiskOptions } from './core/horizon';
+export { pathSensitivity } from './core/paths';
+export type { PathEpisode, PathMetrics, PathSensitivity, PathSummary } from './core/paths';
+
+export { reverseStressTest } from './core/stress';
+export type { ReverseStressOptions, ReverseStressResult, StressOffset } from './core/stress';
+export { sharpeDecision, oosSharpeDecisions } from './core/decisions';
+export type { SharpeDecision, SharpeDecisionOptions, OosSharpeDecisions } from './core/decisions';
+export { counterexampleSearch } from './core/search';
+export type { CounterexampleOptions, CounterexampleResult } from './core/search';
