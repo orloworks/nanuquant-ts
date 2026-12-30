@@ -10,7 +10,7 @@ TypeScript port of [**nanuquant**](https://github.com/orloworks/nanuquant) (Pyth
 
 Runs wherever modern JavaScript runs: Node 18+, Bun, Deno, browsers, and Cloudflare Workers and other V8 isolates. It has no dependencies and uses no Node APIs, so it bundles into a Worker without `nodejs_compat`, and imports tree-shake: a Worker that uses only `sharpe` uploads at 4.5 KiB.
 
-[**NanuQuant Blood**](https://github.com/orloworks/nanuquant-blood) offers an experimental build that keeps the TypeScript API and runs eligible calculations in WebAssembly. The `blood.4` build adds `report24` to compute 24 metrics together using a pre-alpha compiler.
+[**NanuQuant Blood**](https://github.com/orloworks/nanuquant-blood#install) computes 24 metrics in one `report24` call using WebAssembly. This optional package uses a pre-alpha compiler. Install [nanuquant-blood-ts on npm](https://www.npmjs.com/package/nanuquant-blood-ts) alongside `nanuquant-ts` with `npm install nanuquant-blood-ts`, then use `import { report24 } from "nanuquant-blood-ts";`.
 
 ## Install
 
